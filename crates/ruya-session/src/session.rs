@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
 use ruya_core::effects::{Redactions, WindowRedactions, ZoomFollower};
-use ruya_core::geometry::{CropInsets, OutputPlacement, PointI, RectI, RegionMath, TileLayout, Vec2};
+use ruya_core::geometry::{CropInsets, OutputPlacement, PointI, RectI, RegionMath, TileLayout, TileStacking, Vec2};
 use ruya_core::ink::{InkHistory, InkModel, InkPen, InkTool, RippleModel};
 use ruya_core::presentation::{PresentationState, RenderOverlays, StateToggle};
 use ruya_core::settings::AppSettings;
@@ -196,6 +196,23 @@ impl<B: Backend> Session<B> {
     /// Each tile's window, area on screen and whether it was closed, in cell order.
     pub fn tile_rects(&self) -> Vec<(Option<WindowId>, Option<RectI>, bool)> {
         self.tiles.iter().map(|t| (t.target.hwnd(), t.shared.rect(), t.shared.closed())).collect()
+    }
+
+    /// For each tile, the tiled windows in front of it on screen (C#: `ShareTile.Occluders`): its
+    /// presenter overlays leave those parts out. Empty lists for a single share.
+    pub fn tile_occluders(&self) -> Vec<Vec<RectI>> {
+        if !self.is_tiled() {
+            return vec![Vec::new(); self.tiles.len()];
+        }
+        let windows: Vec<WindowId> = self.tiles.iter().map(|t| t.target.hwnd().unwrap_or(WindowId::NONE)).collect();
+        let ranks = (self.backend.z_ranks())(&windows);
+        let on_screen: Vec<Option<RectI>> = self.tiles.iter().map(|t| if t.shared.closed() { None } else { t.shared.rect() }).collect();
+        (0..self.tiles.len()).map(|i| TileStacking::in_front(&on_screen, &ranks, i)).collect()
+    }
+
+    /// The part of tile `i` the audience sees while zoomed (screen px).
+    pub fn tile_zoom_rect(&self, i: usize) -> Option<RectI> {
+        self.tiles.get(i).and_then(|t| t.shared.zoom_rect())
     }
 
     /// The tile under a point on screen (the front one where tiled windows overlap).

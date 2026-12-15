@@ -330,3 +330,25 @@ fn a_failed_tile_leaves_the_running_share_alone() {
     assert!(!b.pipeline_by_id(0).lock().unwrap().dropped);
     assert_eq!(0, b.tilers());
 }
+
+#[test]
+fn occluders_are_the_tiled_windows_in_front() {
+    let (b, mut s) = desk();
+    let a = b.add_window(RectI::new(100, 100, 400, 300), "A");
+    let c = b.add_window(RectI::new(300, 200, 400, 300), "C"); // added last: in front
+    s.start(tiled(&[w(a), w(c)])).unwrap();
+    assert_eq!(vec![vec![RectI::new(300, 200, 400, 300)], vec![]], s.tile_occluders());
+    b.raise(a);
+    assert_eq!(vec![vec![], vec![RectI::new(100, 100, 400, 300)]], s.tile_occluders());
+    b.close_window(a);
+    s.process_inputs();
+    assert_eq!(vec![Vec::<RectI>::new(), vec![]], s.tile_occluders(), "a closed window covers nothing");
+}
+
+#[test]
+fn a_single_share_has_no_occluders() {
+    let (b, mut s) = desk();
+    let ws = windows(&b, 1);
+    s.start(CaptureTarget::Window(w(ws[0]))).unwrap();
+    assert_eq!(vec![Vec::<RectI>::new()], s.tile_occluders());
+}

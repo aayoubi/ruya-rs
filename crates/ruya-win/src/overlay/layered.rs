@@ -69,6 +69,8 @@ pub struct LayeredWindow {
     shown: Cell<bool>,
     /// The window this one rides on (its owner), when it took.
     following: Cell<isize>,
+    /// Screen rectangles left out of the content (tiled windows in front).
+    occluders: RefCell<Vec<RectI>>,
 }
 
 impl LayeredWindow {
@@ -100,6 +102,7 @@ impl LayeredWindow {
                 placed: Cell::new(RectI::default()),
                 shown: Cell::new(false),
                 following: Cell::new(0),
+                occluders: RefCell::new(Vec::new()),
             })
         }
     }
@@ -165,6 +168,18 @@ impl LayeredWindow {
 
     /// Draws the content with `paint` (cleared to transparent first; physical pixels, origin at
     /// the window's top-left) and shows it over `screen`.
+    /// Screen rectangles of tiled windows in front of the one under this overlay: the next `show`
+    /// leaves them out (alpha 0), so the presenter sees what the audience sees there and clicks
+    /// there reach the window in front.
+    pub fn set_occluders(&self, screen: Vec<RectI>) {
+        *self.occluders.borrow_mut() = screen;
+    }
+
+    /// The parts the last `show` left out (window coordinates; tests).
+    pub fn holes(&self) -> Vec<RectI> {
+        ruya_core::geometry::TileStacking::local_holes(self.placed.get(), &self.occluders.borrow())
+    }
+
     pub fn show(&self, screen: RectI, paint: impl FnOnce(&ID2D1RenderTarget)) -> Result<()> {
         if screen.width <= 0 || screen.height <= 0 {
             self.hide();
@@ -176,6 +191,12 @@ impl LayeredWindow {
             rt.BeginDraw();
             rt.Clear(None);
             paint(&rt);
+            for h in ruya_core::geometry::TileStacking::local_holes(screen, &self.occluders.borrow()) {
+                let r = Common::D2D_RECT_F { left: h.x as f32, top: h.y as f32, right: h.right() as f32, bottom: h.bottom() as f32 };
+                rt.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+                rt.Clear(None);
+                rt.PopAxisAlignedClip();
+            }
             rt.EndDraw(None, None)?;
             let blend =
                 BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };

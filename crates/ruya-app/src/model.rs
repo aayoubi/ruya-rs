@@ -36,8 +36,8 @@ pub struct Ruya {
     /// The presenter-only overlays (the frame), on their own thread.
     overlays: Option<Overlays>,
     /// The frame as last sent, so only changes are sent.
-    frame_sent: Option<FrameSpec>,
-    ink_sent: Option<InkSpec>,
+    frame_sent: Vec<Option<FrameSpec>>,
+    ink_sent: Vec<Option<InkSpec>>,
     /// Draw-mode keys (undo, redo, colour letters) are registered.
     draw_hotkeys: bool,
     /// The ink colour picker is open (its hex box takes the draw-mode letters).
@@ -124,8 +124,8 @@ impl Ruya {
             tiles: TileSet::new(),
             platform,
             overlays,
-            frame_sent: None,
-            ink_sent: None,
+            frame_sent: Vec::new(),
+            ink_sent: Vec::new(),
             draw_hotkeys: false,
             colour_picker_open: false,
             follow,
@@ -181,6 +181,22 @@ impl Ruya {
             })
             .detach();
         }
+        // Tiled windows can change places in the z-order without any event (C#: the stacking
+        // controller's 250 ms timer): the overlays' occluders are refreshed while tiled.
+        let e = entity.clone();
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                cx.update(|cx| {
+                    e.update(cx, |r, _| {
+                        if r.session.is_tiled() {
+                            r.sync_frame();
+                        }
+                    })
+                });
+            }
+        })
+        .detach();
         let e = entity.clone();
         let follow_rx = entity.read(cx).follow_switch.clone();
         cx.spawn(async move |cx| {
@@ -291,13 +307,12 @@ impl Ruya {
         self.sync_draw_hotkeys();
     }
 
-    /// The frame around the shared area, as the session stands now (C#: `FrameOverlayWindow`).
-    fn frame_spec(&self) -> Option<FrameSpec> {
+    /// The frame around each shared area, as the session stands now (C#: `FrameOverlayWindow`):
+    /// one for a single share, one per tile while tiled (none for a closed tiled window). Tiled
+    /// frames leave out the tiled windows in front.
+    fn frame_specs(&self, occluders: &[Vec<RectI>]) -> Vec<Option<FrameSpec>> {
         let s = &self.session;
-        if !s.is_active() || s.is_tiled() {
-            return None; // tiles get their frames in M8
-        }
-        let region = s.target_screen_rect()?;
+        let Some(target) = s.target().filter(|_| s.is_active()) else { return Vec::new() };
         let colors = &self.settings.colors;
         let hex = match s.state() {
             PresentationState::Live => &colors.live,
@@ -306,51 +321,69 @@ impl Ruya {
         };
         let [r, g, b, _] = ruya_session::colors::to_rgba(hex, [1.0, 0.0, 0.0, 1.0]);
         let rgb = ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8 | (b * 255.0) as u32;
-        let target = s.target()?;
-        Some(FrameSpec {
-            region,
-            color: rgb,
-            dashed: s.draw_on() || s.redact_on(),
-            editable: true,
-            region_share: matches!(target, CaptureTarget::Region(_)),
-            follow: target.hwnd(),
-            note: s.output_overlaps_region().then(|| "⚠ Output window overlaps this region".to_string()),
-            zoom: if s.zoom_on() { s.zoom_screen_rect() } else { None },
-        })
+        let dashed = s.draw_on() || s.redact_on();
+        let tiled = s.is_tiled();
+        s.tile_rects()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (hwnd, rect, closed))| {
+                let region = rect.filter(|_| !closed)?;
+                Some(FrameSpec {
+                    region,
+                    color: rgb,
+                    dashed,
+                    editable: true,
+                    region_share: !tiled && matches!(target, CaptureTarget::Region(_)),
+                    follow: hwnd,
+                    note: (!tiled && s.output_overlaps_region()).then(|| "⚠ Output window overlaps this region".to_string()),
+                    zoom: if s.zoom_on() { s.tile_zoom_rect(i) } else { None },
+                    occluders: occluders.get(i).cloned().unwrap_or_default(),
+                })
+            })
+            .collect()
     }
 
-    /// The presenter's ink and redaction boxes over the shared area (C#: `InkOverlayWindow`).
-    fn ink_spec(&self) -> Option<InkSpec> {
+    /// The presenter's ink and redaction boxes over each shared area (C#: `InkOverlayWindow`).
+    fn ink_specs(&self, occluders: &[Vec<RectI>]) -> Vec<Option<InkSpec>> {
         let s = &self.session;
-        if !s.is_active() || s.is_tiled() {
-            return None;
+        if !s.is_active() {
+            return Vec::new();
         }
         let pen = s.pen_for(InkTool::Pen);
-        Some(InkSpec {
-            region: s.target_screen_rect()?,
-            follow: s.target()?.hwnd(),
-            drawing: s.draw_on(),
-            redacting: s.redact_on(),
-            ink: s.ink().clone(),
-            redactions: s.redactions().clone(),
-            pen_rgba: pen.color_rgba,
-            pen_width: pen.width,
-        })
+        s.tile_rects()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (hwnd, rect, closed))| {
+                Some(InkSpec {
+                    region: rect.filter(|_| !closed)?,
+                    follow: hwnd,
+                    drawing: s.draw_on(),
+                    redacting: s.redact_on(),
+                    ink: s.tile_ink(i)?.clone(),
+                    redactions: s.tile_redactions(i)?.clone(),
+                    pen_rgba: pen.color_rgba,
+                    pen_width: pen.width,
+                    occluders: occluders.get(i).cloned().unwrap_or_default(),
+                })
+            })
+            .collect()
     }
 
-    fn sync_frame(&mut self) {
-        let spec = self.frame_spec();
-        if spec != self.frame_sent {
-            self.frame_sent = spec.clone();
+    /// Brings the presenter overlays in step with the session (sent only when they change).
+    pub fn sync_frame(&mut self) {
+        let occluders = self.session.tile_occluders();
+        let frames = self.frame_specs(&occluders);
+        if frames != self.frame_sent {
+            self.frame_sent = frames.clone();
             if let Some(o) = &self.overlays {
-                o.send(OverlayCommand::Frame(spec));
+                o.send(OverlayCommand::Frames(frames));
             }
         }
-        let ink = self.ink_spec();
-        if ink != self.ink_sent {
-            self.ink_sent = ink.clone();
+        let inks = self.ink_specs(&occluders);
+        if inks != self.ink_sent {
+            self.ink_sent = inks.clone();
             if let Some(o) = &self.overlays {
-                o.send(OverlayCommand::Ink(ink));
+                o.send(OverlayCommand::Inks(inks));
             }
         }
     }
@@ -367,13 +400,18 @@ impl Ruya {
 
     fn on_overlay(&mut self, ev: OverlayEvent, cx: &mut Context<Self>) {
         match ev {
-            OverlayEvent::FrameRequested(r) => {
+            OverlayEvent::FrameRequested(tile, r) => {
                 if self.session.is_active() {
-                    self.session.update_target_screen_rect(r);
+                    self.session.update_tile_screen_rect(tile, r);
                     self.pump(cx);
                 }
             }
         }
+    }
+
+    /// Tile `i`'s frame and ink overlay windows, if it has them (tests).
+    pub fn tile_overlays(&self, i: usize) -> ruya_win::overlay::TileOverlays {
+        self.overlays.as_ref().map(|o| o.inspect(i)).unwrap_or_default()
     }
 
     /// The frame's window, for tests.
@@ -774,6 +812,7 @@ impl Ruya {
                 {
                     self.notify(e, cx);
                 }
+                self.sync_frame(); // a tiled window brought forward moves the overlays' holes
             }
             PlatformEvent::OutsideClick(_) => cx.defer(|cx| {
                 crate::list::close(cx);

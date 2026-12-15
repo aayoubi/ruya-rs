@@ -48,6 +48,8 @@ pub struct FrameSpec {
     pub note: Option<String>,
     /// While zoomed: the part the audience sees, outlined dashed.
     pub zoom: Option<RectI>,
+    /// Tiled windows in front of this one (screen px): left out, so clicks there reach them.
+    pub occluders: Vec<RectI>,
 }
 
 fn inflate(r: RectI, by: i32) -> RectI {
@@ -119,6 +121,11 @@ impl Frame {
         Ok(frame)
     }
 
+    /// The parts left out for tiled windows in front (window coordinates; tests).
+    pub(crate) fn holes(&self) -> Vec<RectI> {
+        self.win().holes()
+    }
+
     fn win(&self) -> &LayeredWindow {
         self.win.get().expect("set in new")
     }
@@ -138,6 +145,7 @@ impl Frame {
             self.follow_applied.set(spec.follow);
             self.win().follow(spec.follow.map(enumerator::hwnd));
         }
+        self.win().set_occluders(spec.occluders.clone());
         {
             let mut st = self.state.borrow_mut();
             let preview = st.drag.as_ref().and_then(|d| d.preview);

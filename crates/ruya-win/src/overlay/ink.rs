@@ -43,6 +43,8 @@ pub struct InkSpec {
     /// The ink colour and width for new strokes (the shape comes from the modifiers).
     pub pen_rgba: [f32; 4],
     pub pen_width: f32,
+    /// Tiled windows in front of this one (screen px): left out, so strokes there go to them.
+    pub occluders: Vec<RectI>,
 }
 
 impl PartialEq for InkSpec {
@@ -55,6 +57,7 @@ impl PartialEq for InkSpec {
             && Arc::ptr_eq(&self.redactions, &o.redactions)
             && self.pen_rgba == o.pen_rgba
             && self.pen_width == o.pen_width
+            && self.occluders == o.occluders
     }
 }
 
@@ -110,6 +113,17 @@ impl Ink {
         Ok(ink)
     }
 
+    /// Whether a press at `p` (screen px) would land on this overlay: in draw or redact mode, over
+    /// its area, and not where a tiled window in front leaves a hole.
+    pub(crate) fn catches(&self, p: PointI) -> bool {
+        let st = self.state.borrow();
+        st.spec.as_ref().is_some_and(|s| (s.drawing || s.redacting) && s.region.contains(p) && !s.occluders.iter().any(|o| o.contains(p)))
+    }
+
+    pub(crate) fn holes(&self) -> Vec<RectI> {
+        self.win().holes()
+    }
+
     fn win(&self) -> &LayeredWindow {
         self.win.get().expect("set in new")
     }
@@ -132,6 +146,7 @@ impl Ink {
             self.end_stroke(); // a stroke never stays open on a model that left, or after draw mode
         }
         let on = spec.is_some();
+        self.win().set_occluders(spec.as_ref().map(|s| s.occluders.clone()).unwrap_or_default());
         {
             let mut st = self.state.borrow_mut();
             st.spec = spec;

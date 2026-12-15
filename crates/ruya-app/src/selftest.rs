@@ -514,7 +514,16 @@ fn run(demo: bool, input: bool, ui: Ui) {
             wait(|| seen() == Some([0xFF0000AA, 0xFF00AA00]), 3000),
             &format!("the audience sees each window in its cell ({:08X?})", seen()),
         );
+        let frames = || {
+            let raw = ui.run(|cx| {
+                let r = ruya(cx).read(cx);
+                [0, 1].map(|i| r.tile_overlays(i).frame.map_or(0, |f| f.0))
+            });
+            raw.map(|h| HWND(h as *mut _))
+        };
+        check(wait(|| frames().iter().all(|h| visible(*h)) && frames()[0] != frames()[1], 2000), "each tiled window gets its own frame");
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(b), cx)));
+        check(wait(|| !visible(frames()[1]), 2000), "unticking one takes its frame away");
         let (tiled, target, same_output) = ui.run(move |cx| {
             let r = ruya(cx).read(cx);
             (r.is_tiled_share(), r.session.target().and_then(|t| t.hwnd()), r.session.output_id() == output)

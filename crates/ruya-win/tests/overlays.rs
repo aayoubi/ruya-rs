@@ -36,6 +36,7 @@ fn frame_spec(region: RectI, follow: Option<HWND>, region_share: bool) -> FrameS
         follow: follow.map(enumerator::id),
         note: None,
         zoom: None,
+        occluders: Vec::new(),
     }
 }
 
@@ -99,7 +100,7 @@ fn wait(what: impl Fn() -> bool, ms: u64) -> bool {
 fn next_request(rx: &async_channel::Receiver<OverlayEvent>) -> Option<RectI> {
     let end = Instant::now() + Duration::from_secs(2);
     while Instant::now() < end {
-        if let Ok(OverlayEvent::FrameRequested(r)) = rx.try_recv() {
+        if let Ok(OverlayEvent::FrameRequested(0, r)) = rx.try_recv() {
             return Some(r);
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -327,6 +328,7 @@ fn ink_spec(region: RectI, drawing: bool, redacting: bool) -> (InkSpec, Ink) {
         redactions: redactions.clone(),
         pen_rgba: [1.0, 0.23, 0.19, 1.0],
         pen_width: 4.0,
+        occluders: Vec::new(),
     };
     (spec, Ink { ink, redactions })
 }
@@ -401,4 +403,110 @@ fn draw_off_lets_clicks_through_and_keeps_showing_the_ink() {
     assert_ne!(ex_style(h) & WS_EX_TRANSPARENT.0 as isize, 0, "clicks reach the app");
     m.ink.clear(); // as Clear ink does, from another thread
     assert!(wait(|| !visible(h), 1000), "nothing left to show: the overlay goes");
+}
+
+// ---- tiled (C#: TiledOverlayTests) ----
+
+fn tile_hwnds(o: &Overlays, tile: usize) -> (HWND, HWND) {
+    let t = o.inspect(tile);
+    let h = |x: Option<(isize, Vec<RectI>)>| HWND(x.map_or(0, |(h, _)| h) as *mut _);
+    (h(t.frame), h(t.ink))
+}
+
+#[test]
+#[ignore = "desktop"]
+fn two_tiles_two_frames_and_two_ink_overlays_over_their_windows() {
+    let (o, _) = start();
+    let p = primary();
+    let (ra, rb) = (RectI::new(p.x + 100, p.y + 150, 320, 240), RectI::new(p.x + 600, p.y + 150, 320, 240));
+    let (ia, _ma) = ink_spec(ra, true, false);
+    let (ib, _mb) = ink_spec(rb, true, false);
+    o.send(OverlayCommand::Frames(vec![Some(frame_spec(ra, None, false)), Some(frame_spec(rb, None, false))]));
+    o.send(OverlayCommand::Inks(vec![Some(ia), Some(ib)]));
+    assert!(o.flush());
+    let ((fa, ka), (fb, kb)) = (tile_hwnds(&o, 0), tile_hwnds(&o, 1));
+    assert!(fa != fb && ka != kb, "a frame and an ink overlay each");
+    assert!(visible(fa) && visible(fb) && visible(ka) && visible(kb));
+    assert_eq!(win_rect(fb), RectI::new(rb.x - GUTTER, rb.y - GUTTER, rb.width + 2 * GUTTER, rb.height + 2 * GUTTER));
+    assert_eq!(win_rect(kb), rb);
+    for h in [fb, kb] {
+        assert_eq!(exclusion::affinity(h), exclusion::EXCLUDED, "tile overlays are excluded from capture too");
+    }
+    // Back to one tile: the second tile's overlays go.
+    o.send(OverlayCommand::Frame(Some(frame_spec(ra, None, false))));
+    o.send(OverlayCommand::Ink(None));
+    assert!(o.flush());
+    assert!(!visible(fb) && !visible(kb) && !visible(ka));
+    assert!(visible(fa));
+}
+
+#[test]
+#[ignore = "desktop"]
+fn a_stroke_over_window_2_lands_in_tile_2() {
+    let (o, _) = start();
+    let p = primary();
+    let (ra, rb) = (RectI::new(p.x + 100, p.y + 150, 320, 240), RectI::new(p.x + 600, p.y + 150, 320, 240));
+    let (ia, ma) = ink_spec(ra, true, false);
+    let (ib, mb) = ink_spec(rb, true, false);
+    o.send(OverlayCommand::Inks(vec![Some(ia), Some(ib)]));
+    let at = |x: i32, y: i32| PointI::new(rb.x + x, rb.y + y);
+    o.send(OverlayCommand::Simulate(Simulated::InkStroke { points: vec![at(20, 20), at(120, 80)], modifiers: (false, false, false) }));
+    assert!(o.flush());
+    assert!(ma.ink.snapshot().is_empty());
+    assert_eq!(mb.ink.snapshot().len(), 1);
+    assert_eq!((mb.ink.snapshot()[0].points[0].x, mb.ink.snapshot()[0].points[0].y), (20.0, 20.0), "in tile 2's own space");
+}
+
+#[test]
+#[ignore = "desktop"]
+fn where_b_covers_a_the_overlays_of_a_leave_a_hole_and_strokes_go_to_b() {
+    let (o, _) = start();
+    let p = primary();
+    let ra = RectI::new(p.x + 100, p.y + 150, 400, 300);
+    let rb = RectI::new(p.x + 300, p.y + 250, 400, 300); // in front, over A's bottom-right
+    let (ia, ma) = ink_spec(ra, true, false);
+    let (ib, mb) = ink_spec(rb, true, false);
+    let ia = InkSpec { occluders: vec![rb], ..ia };
+    o.send(OverlayCommand::Frames(vec![
+        Some(FrameSpec { occluders: vec![rb], ..frame_spec(ra, None, false) }),
+        Some(frame_spec(rb, None, false)),
+    ]));
+    o.send(OverlayCommand::Inks(vec![Some(ia), Some(ib)]));
+    assert!(o.flush());
+    let t = o.inspect(0);
+    let hole = RectI::new(200, 100, 200, 200); // B's part over A, in A's ink overlay's own coordinates
+    assert_eq!(t.ink.as_ref().map(|i| i.1.clone()), Some(vec![hole]));
+    assert!(t.frame.as_ref().is_some_and(|f| !f.1.is_empty()), "the frame leaves it out too");
+    assert!(o.inspect(1).ink.is_some_and(|i| i.1.is_empty()), "nothing covers B");
+    // A press where B covers A goes to B.
+    let at = PointI::new(rb.x + 40, rb.y + 40);
+    o.send(OverlayCommand::Simulate(Simulated::InkStroke {
+        points: vec![at, PointI::new(at.x + 60, at.y + 30)],
+        modifiers: (false, false, false),
+    }));
+    assert!(o.flush());
+    assert!(ma.ink.snapshot().is_empty(), "nothing drawn on the back window");
+    assert_eq!(mb.ink.snapshot().len(), 1);
+    // Clicks there reach what is under it: A's ink overlay isn't hit (alpha 0).
+    let (_, ka) = tile_hwnds(&o, 0);
+    let hit = unsafe { WindowFromPoint(windows::Win32::Foundation::POINT { x: ra.x + hole.x + 150, y: ra.y + hole.y + 150 }) };
+    assert_ne!(hit, ka, "A's overlay is click-through in the hole");
+}
+
+#[test]
+#[ignore = "desktop"]
+fn bringing_the_back_window_forward_moves_the_hole() {
+    let (o, _) = start();
+    let p = primary();
+    let ra = RectI::new(p.x + 100, p.y + 150, 400, 300);
+    let rb = RectI::new(p.x + 300, p.y + 250, 400, 300);
+    let (ia, _ma) = ink_spec(ra, true, false);
+    let (ib, _mb) = ink_spec(rb, true, false);
+    o.send(OverlayCommand::Inks(vec![Some(InkSpec { occluders: vec![rb], ..ia.clone() }), Some(ib.clone())]));
+    assert!(o.flush());
+    assert!(!o.inspect(0).ink.unwrap().1.is_empty());
+    o.send(OverlayCommand::Inks(vec![Some(ia), Some(InkSpec { occluders: vec![ra], ..ib })]));
+    assert!(o.flush());
+    assert!(o.inspect(0).ink.unwrap().1.is_empty());
+    assert_eq!(o.inspect(1).ink.unwrap().1, vec![RectI::new(0, 0, 200, 200)]);
 }
