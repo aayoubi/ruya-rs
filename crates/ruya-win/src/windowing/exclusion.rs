@@ -2,7 +2,7 @@
 //! process-wide WinEvent net also excludes windows that GPUI or gpui-kit create internally
 //! (tooltips, popups), except the one window that must stay capturable: the output window (S1, S2).
 
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcessId;
@@ -16,6 +16,32 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub const EXCLUDED: u32 = WDA_EXCLUDEFROMCAPTURE.0;
 
 static CAPTURABLE: AtomicIsize = AtomicIsize::new(0);
+static DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// `--demo`: Ruya is shown to the audience on purpose, so [`try_exclude`] and the net leave every
+/// window capturable. Set once at startup, before any window exists.
+pub fn set_disabled(disabled: bool) {
+    DISABLED.store(disabled, Ordering::SeqCst);
+}
+
+pub fn disabled() -> bool {
+    DISABLED.load(Ordering::SeqCst)
+}
+
+/// Excludes a presenter-only window unless exclusion is disabled; failures are logged, not fatal.
+/// Returns whether the window is now excluded.
+pub fn try_exclude(hwnd: HWND) -> bool {
+    if disabled() {
+        return false;
+    }
+    match exclude(hwnd) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("SetWindowDisplayAffinity failed for {:#x}: {e}", hwnd.0 as usize);
+            false
+        }
+    }
+}
 
 /// `WDA_EXCLUDEFROMCAPTURE` (never `WDA_MONITOR`, which shows black instead of what is behind).
 pub fn exclude(hwnd: HWND) -> windows::core::Result<()> {
@@ -62,8 +88,9 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, _event: u32, hwnd: HWND, id
         return;
     }
     let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-    if root != hwnd || hwnd.0 as isize == CAPTURABLE.load(Ordering::SeqCst) {
+    if root != hwnd || hwnd.0 as isize == CAPTURABLE.load(Ordering::SeqCst) || super::info::class_name(hwnd) == crate::output::window::CLASS
+    {
         return;
     }
-    let _ = exclude(hwnd);
+    try_exclude(hwnd);
 }

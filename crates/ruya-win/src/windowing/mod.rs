@@ -2,4 +2,5 @@
 
 pub mod exclusion;
 pub mod info;
+pub mod monitors;
 pub mod presenter;

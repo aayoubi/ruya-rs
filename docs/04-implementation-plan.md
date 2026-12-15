@@ -136,6 +136,13 @@ Port `Ruya.Core` file by file with its tests (same test names, `rstest` for theo
 - `ruya-cli --share-region X,Y,W,H` with stdin `live|freeze|cover|quit`.
 - Port `RenderLoopTests`, `CompositorTests`, `OffscreenCaptureTests`, `OutputWindowTests` (WARP and Desktop lanes).
 - **Exit:** with the CLI, Teams shares "Sharing Region" live, and Frozen/Covered behave as in QA B1–B2, B7, C1–C3. **This is also the manual Teams check left over from S9.**
+- **Status (2026-12-15):** done except the manual Teams check. Notes:
+  - `RenderOverlays` moved to `ruya-core::presentation` (plain data the session builds on Linux).
+  - The device contexts (D3D11 + D2D) share one `Mutex` (`Gpu::context()`); the compositor takes the locked contexts as an argument instead of re-locking (C#'s lock is re-entrant, Rust's isn't). Lock order: context, then compositor state.
+  - `OutputWindow` keeps C#'s own pump thread per window, so its resize is synchronous (no `SWP_ASYNCWINDOWPOS` needed) and the back buffer isn't cached (fetched per frame; `ResizeBuffers` never meets an outstanding reference).
+  - The exclusion net skips windows of class `RuyaOutput` (several outputs when tiling); `exclusion::set_disabled` is the `--demo` switch.
+  - `tests/pipeline.rs` (desktop) is the automated stand-in for the Teams check: the CLI's pipeline watched through a WGC window capture of "Sharing Region", through Live → Frozen → Covered → Live.
+  - Parity: 39 of 40 tests in the ported Windows test classes; `TiledLoop_FeedsThePreview` waits for the tiled loop (M8).
 
 ### M3 — Platform thread (2 wks)
 `ruya-win::{input, windowing}` on the platform thread:

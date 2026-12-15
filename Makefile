@@ -17,7 +17,7 @@ CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
 VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release run test test-linux test-win test-desktop check clippy fmt spike shaders fixtures fixtures-verify parity clean
+.PHONY: help build release run share test test-linux test-win test-desktop check clippy fmt spike shaders fixtures fixtures-verify parity clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
@@ -31,7 +31,8 @@ help:
 	@echo "make shaders                   recompile GPUI's D3D11 shaders (after a GPUI upgrade)"
 	@echo "make fixtures                  regenerate settings.json fixtures with the C# app ($(CSHARP))"
 	@echo "make fixtures-verify           check that C# reads the settings Rust writes back unchanged"
-	@echo "make parity                    every C# Core test has a Rust test of the same name"
+	@echo "make parity                    every ported C# test has a Rust test of the same name"
+	@echo "make share REGION=X,Y,W,H      share a screen region headless (ruya-cli); type live/freeze/cover/quit"
 
 build:
 	$(CARGO) build --target $(TARGET)
@@ -41,6 +42,10 @@ release:
 
 run: build
 	$(BIN)/Ruya.exe $(ARGS)
+
+REGION ?= 100,100,1280,720
+share: build
+	$(BIN)/ruya-cli.exe --share-region $(REGION) $(ARGS)
 
 test: test-linux test-win
 
@@ -82,8 +87,13 @@ fixtures:
 		-p:RuyaCSharp="$$(wslpath -w $(CSHARP))" -- "$$(wslpath -w $(FIXTURES))"
 
 # Every C# Core test has a Rust test of the same name.
+# Windows test classes ported so far (milestone by milestone).
+WIN_PORTED := CompositorTests RenderLoopTests PreviewTapTargetTests OffscreenCaptureTests OutputWindowTests WgcFrameSourceTests \
+  --later PreviewTapTargetTests.TiledLoop_FeedsThePreview
+
 parity:
 	tools/test-parity.py $(CSHARP)/tests/Ruya.Core.Tests crates/ruya-core
+	tools/test-parity.py $(CSHARP)/tests/Ruya.Windows.Tests crates/ruya-win $(WIN_PORTED)
 
 # Rust loads and saves every input fixture; the C# app must read each result back unchanged.
 fixtures-verify:

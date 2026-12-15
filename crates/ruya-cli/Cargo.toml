@@ -1,6 +1,6 @@
 [package]
 name = "ruya-cli"
-description = "Headless Ruya for development and tests: share a region without the UI (M2)."
+description = "Headless Ruya for development and tests: share a region without the UI."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -12,8 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 ruya-core.workspace = true
-ruya-session.workspace = true
 ruya-win.workspace = true
+windows.workspace = true
 
 [lints]
 workspace = true

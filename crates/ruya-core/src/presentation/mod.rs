@@ -235,3 +235,6 @@ mod tests {
         assert_eq!(expected, toggle.next(current, before));
     }
 }
+
+mod overlays;
+pub use overlays::{InkStyle, RenderOverlays, SpotlightFx};

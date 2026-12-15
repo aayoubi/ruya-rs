@@ -25,6 +25,9 @@ make run ARGS=--demo  # start Ruya; --demo leaves its UI visible to screen captu
 make test             # Linux tests + Windows tests that need no desktop
 make test-desktop     # tests that open windows or inject input (not while typing!)
 make check            # fmt, clippy, tests, and Ruya.exe --self-test
+make share REGION=100,100,1280,720   # share a region headless, then share "Sharing Region" in
+                                     # your meeting app; type live / freeze / cover / quit
+make parity           # every ported C# test has a Rust test of the same name
 ```
 
 Setup: rustup (stable), `cargo install cargo-xwin`, clang/lld, and WSL interop enabled. Build output goes to `~/.cache/rsruya-target`.

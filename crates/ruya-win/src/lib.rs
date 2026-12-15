@@ -5,6 +5,8 @@
 
 #![cfg(windows)]
 
+pub mod capture;
 pub mod graphics;
+pub mod output;
 pub mod shell;
 pub mod windowing;

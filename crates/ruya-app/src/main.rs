@@ -24,6 +24,8 @@ fn main() {
     let _log = logging::init();
     let args = Args::parse(std::env::args().skip(1));
     tracing::info!(?args, "arguments");
+    // Before any window exists (C#: CaptureExclusion.Disabled).
+    ruya_win::windowing::exclusion::set_disabled(args.demo);
 
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
