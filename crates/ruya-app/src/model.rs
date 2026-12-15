@@ -9,7 +9,10 @@ use ruya_core::geometry::{CropInsets, RectI, WindowFit};
 use ruya_core::ink::{InkPalette, InkTool};
 use ruya_core::input::{DrawKeys, HotkeyChord};
 use ruya_core::presentation::{PresentationState, StateToggle};
-use ruya_core::scenes::{NowSharing, QuickSwitch, SceneList, SwitchItem, TileButton, TilePicks, TileSet, app_name};
+use ruya_core::scenes::{
+    FrontAppAdd, FrontAppResult, NowSharing, QuickSwitch, SceneList, SharedKind, SwitchItem, TileButton, TilePicks, TileSet, app_name,
+    window_choices,
+};
 use ruya_core::settings::{AppSettings, SettingsStore, TileLayoutMode};
 use ruya_core::window::WindowId;
 use ruya_session::win::WinBackend;
@@ -642,6 +645,44 @@ impl Ruya {
         }
     }
 
+    /// The add-front-app hotkey: the foreground window is the presented app (the panel never takes focus).
+    fn add_front_app_hotkey(&mut self, cx: &mut Context<Self>) {
+        let front = ruya_win::windowing::enumerator::id(ruya_win::windowing::info::foreground());
+        let shareable = window_choices(&self.session.backend().candidates(), None).iter().any(|c| c.hwnd == front);
+        self.add_front_app(front, shareable, cx);
+    }
+
+    /// Tiles `front` with what is shared, ticking the windows as the list would (ticks and the
+    /// tiled set stay identical while tiled), or says why it can't (A9; C#: `AddFrontApp`).
+    pub fn add_front_app(&mut self, front: WindowId, shareable: bool, cx: &mut Context<Self>) {
+        let (kind, shared): (SharedKind, Vec<WindowId>) = match self.session.target() {
+            Some(CaptureTarget::Window(w)) => (SharedKind::Window, vec![w.hwnd]),
+            Some(CaptureTarget::Tiled(t)) => (SharedKind::Tiled, t.windows().iter().map(|w| w.hwnd).collect()),
+            _ => (SharedKind::RegionOrScreen, Vec::new()),
+        };
+        match FrontAppAdd::decide(kind, &shared, front, shareable) {
+            FrontAppResult::Refuse(why) => self.notify(why, cx),
+            FrontAppResult::TileWindows(windows) => {
+                let ticked: Vec<SwitchItem> = windows.iter().map(|w| SwitchItem::Window(*w)).filter(|i| !self.quick.contains(i)).collect();
+                for item in &ticked {
+                    self.quick.toggle(*item);
+                }
+                let before = self.tiles.windows().to_vec();
+                self.tiles.try_set(&windows);
+                self.tile(windows, cx);
+                if !self.session_shares(front) {
+                    // The session didn't take it (the window closed, or the switch failed): undo, as an untaken tick is.
+                    for item in &ticked {
+                        self.quick.toggle(*item);
+                    }
+                    self.tiles.try_set(&before);
+                    self.sync_tiles_with_session();
+                }
+                cx.notify();
+            }
+        }
+    }
+
     /// Grid / As arranged: saves the layout setting; a tiled share follows (the output stays).
     pub fn set_tile_layout(&mut self, mode: TileLayoutMode, cx: &mut Context<Self>) {
         if self.settings.tile_layout_mode == mode {
@@ -761,6 +802,7 @@ impl Ruya {
             ("spotlight", h.spotlight),
             ("redact", h.redact),
             ("fitToWindow", h.fit_to_window),
+            ("addFrontApp", h.add_front_app),
         ]
         .into_iter()
         .map(|(id, text)| (id.to_string(), text))
@@ -880,6 +922,7 @@ impl Ruya {
             "spotlight" => self.session.toggle_spotlight(),
             "redact" => self.session.toggle_redact(),
             "fitToWindow" => self.fit_to_window(cx),
+            "addFrontApp" => self.add_front_app_hotkey(cx),
             "inkUndo" => {
                 self.session.undo_ink();
             }

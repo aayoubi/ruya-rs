@@ -555,6 +555,22 @@ fn run(demo: bool, input: bool, ui: Ui) {
         });
         check(!tiled && target == Some(a), &format!("unticking one shares the other alone ({target:?})"));
         check(same_output, "still on the same Sharing Region window");
+        // Add front app (A9), as its hotkey does with the window in front.
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.add_front_app(b, true, cx)));
+        let (target, ticked) = ui.run(move |cx| {
+            let r = ruya(cx).read(cx);
+            (r.session.target().cloned(), r.quick.contains(&SwitchItem::Window(b)))
+        });
+        let windows: Vec<_> = match &target {
+            Some(ruya_session::CaptureTarget::Tiled(t)) => t.windows().iter().map(|w| w.hwnd).collect(),
+            _ => Vec::new(),
+        };
+        check(windows == [a, b] && ticked, &format!("Add front app tiles it with the shared window, ticked ({windows:?})"));
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.add_front_app(b, true, cx)));
+        let notice = ui.run(|cx| ruya(cx).read(cx).notice.clone());
+        check(notice.as_deref() == Some("Already in the share"), &format!("a second time says it is in already ({notice:?})"));
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(b), cx)));
+        check(ui.run(move |cx| ruya(cx).read(cx).session.target().and_then(|t| t.hwnd())) == Some(a), "unticked: alone again");
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(a), cx)));
         check(info::foreground() == before || before.is_invalid(), "tiling left the foreground alone");
     }
