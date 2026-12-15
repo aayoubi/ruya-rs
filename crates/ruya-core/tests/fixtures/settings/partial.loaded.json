@@ -1,0 +1,86 @@
+{
+  "hotkeys": {
+    "toggleFreeze": "Win\u002BAlt\u002BS",
+    "toggleCover": "Win\u002BAlt\u002BC",
+    "clearInk": "Win\u002BAlt\u002BE",
+    "zoom": "Ctrl\u002B9",
+    "draw": "Ctrl\u002B2",
+    "spotlight": "Ctrl\u002B3",
+    "fitToWindow": "Ctrl\u002B4",
+    "redact": "Ctrl\u002B5",
+    "showPanel": "Win\u002BAlt\u002BQ",
+    "addFrontApp": "Win\u002BAlt\u002BA"
+  },
+  "placeholder": {
+    "kind": "Video",
+    "path": null,
+    "message": "One moment\u2026"
+  },
+  "colors": {
+    "live": "#E5484D",
+    "frozen": "#3E8EED",
+    "covered": "#8B8D98"
+  },
+  "inkColor": "#FF3B30",
+  "inkWidth": 20,
+  "spotlight": {
+    "radius": 40,
+    "dim": 0.9
+  },
+  "zoom": {
+    "level": 4
+  },
+  "lastRegion": null,
+  "startCovered": false,
+  "hideAudiencePreview": false,
+  "followMe": false,
+  "tileLayoutMode": "Arranged",
+  "hotkeyDefaultsVersion": 1,
+  "panelPosition": null,
+  "stripTop": null,
+  "scenes": [
+    {
+      "name": "Scene",
+      "kind": "Region",
+      "region": {
+        "x": 1,
+        "y": 2,
+        "width": 300,
+        "height": 200,
+        "right": 301,
+        "bottom": 202,
+        "topLeft": {
+          "x": 1,
+          "y": 2
+        },
+        "size": {
+          "width": 300,
+          "height": 200,
+          "isEmpty": false
+        },
+        "center": {
+          "x": 151,
+          "y": 102
+        }
+      },
+      "exe": null,
+      "windowClass": null,
+      "title": null,
+      "insets": null
+    },
+    {
+      "name": "win",
+      "kind": "Window",
+      "region": null,
+      "exe": "a.exe",
+      "windowClass": "A",
+      "title": null,
+      "insets": {
+        "left": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0
+      }
+    }
+  ]
+}

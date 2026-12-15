@@ -13,3 +13,6 @@ windows = { workspace = true, features = [
   "Win32_System_Com",
 ] }
 windows-core = "0.62"
+
+# Throwaway spike code: the workspace lints are for crates/.
+[lints]

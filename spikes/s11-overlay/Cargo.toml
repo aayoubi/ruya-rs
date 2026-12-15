@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 windows.workspace = true
+
+# Throwaway spike code: the workspace lints are for crates/.
+[lints]

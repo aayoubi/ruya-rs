@@ -1,0 +1,13 @@
+[package]
+name = "ruya-session"
+description = "Ruya's sharing session as a toolkit-free state machine (C#: PresentationSession and friends)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ruya-core.workspace = true
+
+[lints]
+workspace = true

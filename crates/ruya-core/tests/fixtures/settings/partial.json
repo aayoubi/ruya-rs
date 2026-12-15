@@ -1,0 +1,15 @@
+{
+  "inkWidth": 400,
+  "spotlight": { "radius": 5, "dim": 2 },
+  "zoom": { "level": 9 },
+  "placeholder": { "kind": "Video" },
+  "hotkeys": { "zoom": "Ctrl+9" },
+  "tileLayoutMode": "Arranged",
+  "scenes": [
+    { "name": "", "kind": "Region", "region": { "x": 1, "y": 2, "width": 300, "height": 200 } },
+    { "name": "no size", "kind": "Region", "region": { "x": 1, "y": 2, "width": 0, "height": 200 } },
+    { "name": "no exe", "kind": "Window", "windowClass": "X" },
+    { "name": "win", "kind": "Window", "exe": "a.exe", "windowClass": "A" }
+  ],
+  "unknownFutureSetting": true
+}

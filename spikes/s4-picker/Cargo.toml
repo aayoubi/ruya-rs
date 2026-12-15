@@ -9,3 +9,6 @@ gpui-kit = "=1.0.0"
 windows = { workspace = true, features = ["Win32_Graphics_Gdi"] }
 raw-window-handle = "0.6"
 async-channel = "2"
+
+# Throwaway spike code: the workspace lints are for crates/.
+[lints]

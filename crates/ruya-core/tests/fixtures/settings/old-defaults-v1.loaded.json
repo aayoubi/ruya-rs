@@ -1,0 +1,42 @@
+{
+  "hotkeys": {
+    "toggleFreeze": "Win\u002BAlt\u002BSpace",
+    "toggleCover": "Win\u002BAlt\u002BC",
+    "clearInk": "Win\u002BAlt\u002BE",
+    "zoom": "Ctrl\u002B1",
+    "draw": "Ctrl\u002B2",
+    "spotlight": "Ctrl\u002B3",
+    "fitToWindow": "Ctrl\u002B4",
+    "redact": "Ctrl\u002B5",
+    "showPanel": "Win\u002BAlt\u002BQ",
+    "addFrontApp": "Win\u002BAlt\u002BA"
+  },
+  "placeholder": {
+    "kind": "Paused",
+    "path": null,
+    "message": "One moment\u2026"
+  },
+  "colors": {
+    "live": "#E5484D",
+    "frozen": "#3E8EED",
+    "covered": "#8B8D98"
+  },
+  "inkColor": "#FF3B30",
+  "inkWidth": 4,
+  "spotlight": {
+    "radius": 140,
+    "dim": 0.6
+  },
+  "zoom": {
+    "level": 2
+  },
+  "lastRegion": null,
+  "startCovered": false,
+  "hideAudiencePreview": false,
+  "followMe": false,
+  "tileLayoutMode": "Grid",
+  "hotkeyDefaultsVersion": 1,
+  "panelPosition": null,
+  "stripTop": null,
+  "scenes": []
+}

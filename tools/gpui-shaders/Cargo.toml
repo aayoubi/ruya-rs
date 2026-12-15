@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 windows = { workspace = true, features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc"] }
+
+# Throwaway spike code: the workspace lints are for crates/.
+[lints]

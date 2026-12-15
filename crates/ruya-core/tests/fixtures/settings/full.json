@@ -1,0 +1,118 @@
+{
+  "hotkeys": {
+    "toggleFreeze": "Ctrl\u002BAlt\u002BF9",
+    "toggleCover": "Win\u002BAlt\u002BC",
+    "clearInk": "Win\u002BAlt\u002BE",
+    "zoom": "Ctrl\u002BShift\u002BZ",
+    "draw": "Ctrl\u002B2",
+    "spotlight": "Ctrl\u002B3",
+    "fitToWindow": "Ctrl\u002B4",
+    "redact": "Ctrl\u002B5",
+    "showPanel": "Win\u002BAlt\u002BQ",
+    "addFrontApp": "Win\u002BAlt\u002BA"
+  },
+  "placeholder": {
+    "kind": "Image",
+    "path": "C:\\Users\\presenter\\Pictures\\brb.png",
+    "message": "Back in five"
+  },
+  "colors": {
+    "live": "#FF0000",
+    "frozen": "#0000FF",
+    "covered": "#808080"
+  },
+  "inkColor": "#34C759",
+  "inkWidth": 6.5,
+  "spotlight": {
+    "radius": 200,
+    "dim": 0.75
+  },
+  "zoom": {
+    "level": 3
+  },
+  "lastRegion": {
+    "x": 100,
+    "y": 200,
+    "width": 1280,
+    "height": 720,
+    "right": 1380,
+    "bottom": 920,
+    "topLeft": {
+      "x": 100,
+      "y": 200
+    },
+    "size": {
+      "width": 1280,
+      "height": 720,
+      "isEmpty": false
+    },
+    "center": {
+      "x": 740,
+      "y": 560
+    }
+  },
+  "startCovered": true,
+  "hideAudiencePreview": true,
+  "followMe": true,
+  "tileLayoutMode": "Arranged",
+  "hotkeyDefaultsVersion": 1,
+  "panelPosition": {
+    "x": -1800,
+    "y": 640
+  },
+  "stripTop": 300,
+  "scenes": [
+    {
+      "name": "Region 1280\u00D7720",
+      "kind": "Region",
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720,
+        "right": 1280,
+        "bottom": 720,
+        "topLeft": {
+          "x": 0,
+          "y": 0
+        },
+        "size": {
+          "width": 1280,
+          "height": 720,
+          "isEmpty": false
+        },
+        "center": {
+          "x": 640,
+          "y": 360
+        }
+      },
+      "exe": null,
+      "windowClass": null,
+      "title": null,
+      "insets": null
+    },
+    {
+      "name": "Slides \u2013 Q4 review",
+      "kind": "Window",
+      "region": null,
+      "exe": "POWERPNT.EXE",
+      "windowClass": "PPTFrameClass",
+      "title": "Q4 review.pptx - PowerPoint",
+      "insets": {
+        "left": 0,
+        "top": 120,
+        "right": 0,
+        "bottom": 0
+      }
+    },
+    {
+      "name": "\u00DCn\u00EFc\u00F6d\u00E9 \u201Cquotes\u201D \u0026 \u003Ctags\u003E",
+      "kind": "Window",
+      "region": null,
+      "exe": "msedge.exe",
+      "windowClass": "Chrome_WidgetWin_1",
+      "title": "Edge",
+      "insets": null
+    }
+  ]
+}

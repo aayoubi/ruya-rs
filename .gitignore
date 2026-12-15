@@ -1,2 +1,4 @@
 /target
 /.run
+/tools/settings-fixtures/bin
+/tools/settings-fixtures/obj

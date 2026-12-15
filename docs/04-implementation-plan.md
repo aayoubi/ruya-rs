@@ -39,7 +39,7 @@ tools/
 spikes/         kept as reference until M10, then removed.
 ```
 
-Dependency direction: `app → session → win → core`, and `app → core`. `session` never sees gpui; `win` never sees gpui.
+Dependency direction: `session → core`, `win → core`, `app → {session, win, core}`, `cli → {session, win, core}`. `session` sees neither Windows nor gpui: it defines traits for the platform, which `app` and `cli` implement with `ruya-win`, so it builds and tests on Linux. `win` never sees gpui (windows are handed in as `HWND`s).
 
 ### 2.2 Which toolkit draws what (changed after S6)
 
