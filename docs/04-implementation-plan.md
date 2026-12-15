@@ -142,7 +142,7 @@ Port `Ruya.Core` file by file with its tests (same test names, `rstest` for theo
   - `OutputWindow` keeps C#'s own pump thread per window, so its resize is synchronous (no `SWP_ASYNCWINDOWPOS` needed) and the back buffer isn't cached (fetched per frame; `ResizeBuffers` never meets an outstanding reference).
   - The exclusion net skips windows of class `RuyaOutput` (several outputs when tiling); `exclusion::set_disabled` is the `--demo` switch.
   - `tests/pipeline.rs` (desktop) is the automated stand-in for the Teams check: the CLI's pipeline watched through a WGC window capture of "Sharing Region", through Live → Frozen → Covered → Live.
-  - Parity: 39 of 40 tests in the ported Windows test classes; `TiledLoop_FeedsThePreview` waits for the tiled loop (M8).
+  - Parity: 39 of 40 tests in the ported Windows test classes; `TiledLoop_FeedsThePreview` waited for the tiled loop (covered in M8 by the tiled desktop tests, read through the preview tap).
 
 ### M3 — Platform thread (2 wks)
 `ruya-win::{input, windowing}` on the platform thread:
@@ -175,8 +175,8 @@ A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `Sessio
   - Changes come out as `SessionEvent`s through `take_events()` instead of C# events. Follow me hears about switches through `on_session_event` (`TargetSwitched` forgets the input); `on_activated_after` takes the input time that the platform thread sends with each foreground event.
   - The overlay builder and its effect state are shared with the render thread through `Arc`s and atomics (C# locks). C#'s nested-switch crash can't happen here: the controller's `switching` guard is kept, and a test re-enters it 20 times during one switch.
   - `ruya-cli` now runs on the session: `--share-region X,Y,W,H | --share-window TITLE`, with `region …`, `window …`, `follow` and `show` commands on stdin.
-  - The Windows backend shows black (or white) for every placeholder kind until M6. Starting a tiled share returns an error until M8.
-  - Parity: 54 of 64 tests in the ported App test classes; deferred are 4 tiled `SessionStarter` tests (M8), the video placeholder test (M6), the hook-connected Follow me test and the 4 `FrameFollowsWindow` tests (presenter frame overlays, M5).
+  - The Windows backend shows black (or white) for every placeholder kind until M6. Tiled shares came with M8.
+  - Parity: 54 of 64 tests in the ported App test classes; deferred were 4 tiled `SessionStarter` tests (ported in M8), the video placeholder test (M6), the hook-connected Follow me test and the 4 `FrameFollowsWindow` tests (presenter frame overlays, M5).
 
 ### M5 — App shell: daily-driver alpha (4–5 wks)
 `ruya-app` on gpui-kit:
@@ -192,7 +192,7 @@ A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `Sessio
   - `ruya-app` keeps one `Ruya` entity (session, settings, quick switch, platform thread, notices, preview); the panel, popups, pickers and tray observe it.
   - Done: single instance with show signal, `--demo` badge, `--share-region`, settings load and save; the panel (sharing line, Live/Frozen/Covered, preview card, Region…/Window…/List/screens, scene chips with Save scene, quick-switch chips, show output, stop, `?`, ✕); its strip; Hidden/Full/Strip with `Win+Alt+Q` and the tray; placement memory for panel and strip (`PanelPlacement`, `StripPlacement`); the window list with ＋ ticks; the cheatsheet; region and window pickers that hide the panel and bring it back (`PanelShowGate` behaviour); the tray menu and tooltip; notices on the panel, or as tray balloons when the panel is away.
   - The Ruya tokens (surface, card, edge, text, muted, lavender accent, error; light and dark) are applied over gpui-kit's theme and follow Windows live.
-  - Not yet: Segoe Fluent icons (the panel uses text glyphs), the colour picker (moves to M6 with Draw), "Share selected" / "Tile (n)" in the list (M8), the strip's right-click "Hide Ruya", Settings… (M7), `ui-renders`, mixed-DPI QA. The 4 `FrameFollowsWindow` tests belong to the frame overlay (M6), not here.
+  - Not yet: Segoe Fluent icons (the panel uses text glyphs), the colour picker (moves to M6 with Draw), "Share selected" / "Tile (n)" in the list (done in M8), the strip's right-click "Hide Ruya", Settings… (M7), `ui-renders`, mixed-DPI QA. The 4 `FrameFollowsWindow` tests belong to the frame overlay (M6), not here.
   - Two GPUI-on-Windows rules came out of this (in the code as comments):
     - Never block the UI thread on a WinRT async operation: GPUI's UI thread is a COM STA and the completion needs its message loop. `GraphicsCaptureAccess::RequestAccessAsync(..).join()` deadlocked the first share; it now runs once on a helper thread.
     - Win32 calls that move, size or show a GPUI window (`SetWindowPos`, `ShowWindow`, `SetForegroundWindow`, `SWP_FRAMECHANGED`) send it messages synchronously. Made inside an update, GPUI drops them ("RefCell already borrowed") along with the frame they request. They run from a foreground task instead (`hwnd::outside_app`). WGC calls during a share start still pump a few frame requests into the borrow; the next `notify` repaints, so they are harmless.
@@ -227,7 +227,7 @@ A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `Sessio
   - Placeholders (S12, C# `PlaceholderFactory`): black, white, gradient, blurred last frame, the four animated scenes (Paused, Aurora, Constellation, Ripples; ~30 fps redraws only while drawn), a still image (WIC) and a looping muted video (MediaPlayer frame server). A missing or broken file shows black with a notice. Covered now looks as in C#; before, the default (Paused) was plain black.
   - `make test-win` now runs every crate's non-desktop tests. Before, the Windows crates' WARP tests (compositor, render loop, placeholders) were in no lane.
   - The ink colour picker (D2): the swatch opens a popup with a saturation/value square, a hue bar, a hex box and the presets. Dragging previews, and releasing, a preset or Enter commits. It's a separate window, because a gpui-component popover would be clipped by the panel's content-sized window. It is non-activating until the hex box is clicked, then gives the keyboard back on close. While it is open the draw-mode letters are released.
-  - Not yet: occluder holes (tiles, M8).
+  - Occluder holes for tiles came with M8.
   - Tests: `crates/ruya-win/tests/overlays.rs` (desktop, 13) covers the frame (placement, topmost, exclusion, move, snap, resize), frames following their window (C# `FrameFollowsWindowTests`), the S11 ownership checks (detached queues, owner destroyed, hung app) and ink shapes and redaction (C# `InkOverlayTests`), through simulated drags and strokes. `crates/ruya-win/tests/placeholders.rs` ports C#'s `PlaceholderTests` (19, the video one in the desktop lane). The self-test now checks that Covered animates, the frame (placement, exclusion, foreground, a nudge both ways) and the tools (draw and redact catch the mouse and release it, strokes and boxes show and hide, undo, Clear ink, a colour letter, the Ctrl+Z hold, zoom and spotlight toggles). Real drags on the frame and real strokes (plain and Ctrl for a rectangle) are in `Ruya --self-test --input` (`make test-input`, hands off).
 
 ### M7 — Settings window (1–2 wks)
@@ -261,6 +261,29 @@ A normal gpui-kit window (S8):
   - target lost (A13).
 - Port `TiledRenderLoop`, `TileCompositor`, `TileTarget` and their tests.
 - **Exit:** QA "Scenes", "Tiled sharing", "Arranged sharing", "Follow me", "Edge cases".
+- **Status (2026-12-15):** done; the exit needs the hands-on QA pass (below). Notes:
+  - The tiler (`ruya-win`):
+    - `TileTarget` is double-buffered across resizes and tells the tiler on present.
+    - `TileCompositor` draws the grid on #1E1E1E, a placeholder per empty or closed cell, and the neighbours dimmed for the spotlit tile. As arranged it draws the windows 1:1, back to front, on the placeholder's background, with whole-picture spotlight and zoom. Frozen keeps the last live layout. The retained picture leaves out the audience-only effects.
+    - `TiledRenderLoop` makes one picture per 16 ms at most. It resizes the output outside the context lock, and to an arranged canvas only while Live.
+  - The session:
+    - A tiled share has a tile per window, each drawing into its own target, plus a `Tiler` that scales them into the output window. The output stays through every change: start tiled, single to tiled, reflow, tiled to single. Reflow keeps the windows still ticked (loops, frames and ink) and drops the others only after the tiler lets them go. Leaving tiling for one window keeps that window's frozen frame.
+    - A closed tiled window covers only its own tile.
+    - Redactions follow their window in and out of tiling.
+    - `tile_at` picks the front window where tiled windows overlap. The cursor, ripples, zoom and spotlight belong to the tile under the pointer.
+  - As arranged: `refresh_stacking` (C#: `TileStackingController.Refresh`) runs when windows move, close or are re-cropped. The app also runs it on foreground changes and every 250 ms while tiled, for z-order changes nothing reports. The picture is published only while Live. Windows on different monitors fall back to the grid with a notice.
+  - Presenter overlays: the overlay thread keeps a frame and an ink overlay per tile. Where a tiled window in front covers a back one, the back window's overlays are cleared to alpha 0 (the occluder holes), so strokes and clicks reach the front window.
+  - App:
+    - The window list's foot has "Share selected (n)", "Tile (n)" and Grid / As arranged. The "Tiled (n)" chip heads the quick-switch row. While tiled, ticks and the tiled set change together.
+    - Add front app (its hotkey) tiles the window in front with what is shared.
+    - The ⚓ Follow app tool follows the window under a region, and goes back to a fixed region.
+  - Tests:
+    - `ruya-win/tests/tiles.rs`: 31 WARP tests, from C# `TileCompositorTests`, `TileTargetTests` and `TiledRenderLoop*Tests`.
+    - `ruya-session/tests/tiled.rs`: 36 tests on the fake desktop, from `TiledSessionTests` and `ShareTileTests`, plus 4 tiled `SessionStarterTests`.
+    - Desktop tests: 2 tiled shares read through the preview tap, and 4 tiled overlay tests from `TiledOverlayTests`.
+    - The self-test opens two probe windows. They have their own class, are topmost and never activate. The exclusion net and window bounds treat them as another app's windows. With them it checks tiling cell by cell in the audience preview, As arranged, a frame per tile, Add front app and Follow app.
+  - Not automated: the pixel-level As arranged checks against real overlapping windows (the WARP tests cover the drawing, and the fake desktop covers the decisions); a real two-monitor fallback; the `addFrontApp` hotkey itself, which needs the real foreground (the self-test calls the same model function).
+  - Hands-on QA left: "Tiled sharing", "Arranged sharing" (overlaps, bringing a window forward, moving one while Frozen), drawing across overlapping tiles, Add front app from another app, Follow app on a real app, Scenes, Follow me, Edge cases.
 
 ### M9 — Covered backgrounds and polish (1–2 wks)
 - Solid, Gradient + message, Blurred last frame + message, Pause/Aurora/Constellation/Ripples (D2D, animated only while Covered), Image (WIC, letterbox), Video (S12 MediaPlayer frame server, muted, loop). Missing/corrupt file → black + notice (C5). Start as Covered (C4).
