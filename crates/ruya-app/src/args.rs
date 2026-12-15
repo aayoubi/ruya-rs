@@ -8,6 +8,9 @@ pub struct Args {
     pub demo: bool,
     /// Checks the shell starts correctly, prints PASS/FAIL lines and exits (M0 exit check).
     pub self_test: bool,
+    /// With `--self-test`: also the checks that click, drag and type (`make test-input`), which
+    /// take the foreground. Never while someone is using the machine.
+    pub input: bool,
     /// Starts sharing this region (physical px) at once.
     pub share_region: Option<RectI>,
 }
@@ -27,6 +30,7 @@ impl Args {
             match arg.as_str() {
                 "--demo" => a.demo = true,
                 "--self-test" => a.self_test = true,
+                "--input" => a.input = true,
                 "--share-region" => match it.next().as_deref().and_then(parse_region) {
                     Some(r) => a.share_region = Some(r),
                     None => tracing::warn!("--share-region needs X,Y,W,H with W,H > 0; ignored"),

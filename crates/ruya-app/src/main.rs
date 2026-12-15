@@ -15,6 +15,7 @@ mod model;
 mod panel;
 mod pickers;
 mod selftest;
+mod selftest_input;
 mod single;
 mod tray;
 

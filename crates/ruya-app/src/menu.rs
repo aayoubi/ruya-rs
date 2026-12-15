@@ -17,10 +17,15 @@ use crate::model::{Ruya, ruya};
 use crate::pickers::{self, Kind};
 
 const WIDTH: f32 = 220.0;
-const ROW: f32 = 30.0;
-const PAD: f32 = 4.0;
+pub const ROW: f32 = 30.0;
+pub const PAD: f32 = 4.0;
 
 static MENU: AtomicIsize = AtomicIsize::new(0);
+
+pub fn hwnd() -> Option<HWND> {
+    let h = MENU.load(Ordering::SeqCst);
+    (h != 0).then_some(HWND(h as *mut _))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item {

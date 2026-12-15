@@ -24,7 +24,7 @@ make build            # debug build (ARCH=arm64 for ARM64)
 make run ARGS=--demo  # start Ruya; --demo leaves its UI visible to screen capture
 make test             # Linux tests + Windows tests that need no desktop
 make test-desktop     # tests that open windows on the desktop (no input)
-make test-input       # tests that press keys/click/take focus: hands off the keyboard!
+make test-input       # tests that press keys/click/take focus (incl. Ruya --self-test --input): hands off!
 make check            # fmt, clippy, tests, and Ruya.exe --self-test
 make share REGION=100,100,1280,720   # share a region headless, then share "Sharing Region" in
                                      # your meeting app; type live / freeze / cover / quit

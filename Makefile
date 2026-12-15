@@ -60,8 +60,9 @@ test-desktop:
 	tools/wintest.sh $(WINDOWS) -- --ignored --test-threads=1 --skip interactive::
 
 # Real keyboard/mouse input and foreground changes: run it yourself, hands off the keyboard.
-test-input:
+test-input: build
 	tools/wintest.sh $(WINDOWS) -- --ignored --test-threads=1 interactive::
+	$(BIN)/Ruya.exe --self-test --input
 
 check:
 	$(ENV) cargo fmt $(PORTABLE) $(WINDOWS) --check

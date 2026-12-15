@@ -22,10 +22,10 @@ use crate::panel::PanelMode;
 type Job = Box<dyn FnOnce(&mut App) + Send>;
 
 /// Runs `f` on the UI thread and waits for its answer.
-struct Ui(async_channel::Sender<Job>);
+pub struct Ui(async_channel::Sender<Job>);
 
 impl Ui {
-    fn run<R: Send + 'static>(&self, f: impl FnOnce(&mut App) -> R + Send + 'static) -> R {
+    pub fn run<R: Send + 'static>(&self, f: impl FnOnce(&mut App) -> R + Send + 'static) -> R {
         let (tx, rx) = mpsc::channel();
         self.0
             .send_blocking(Box::new(move |cx| {
@@ -36,7 +36,7 @@ impl Ui {
     }
 }
 
-pub fn start(demo: bool, cx: &mut App) {
+pub fn start(demo: bool, input: bool, cx: &mut App) {
     let (tx, rx) = async_channel::unbounded::<Job>();
     cx.spawn(async move |cx| {
         while let Ok(job) = rx.recv().await {
@@ -44,14 +44,14 @@ pub fn start(demo: bool, cx: &mut App) {
         }
     })
     .detach();
-    std::thread::spawn(move || run(demo, Ui(tx)));
+    std::thread::spawn(move || run(demo, input, Ui(tx)));
 }
 
-fn visible(h: HWND) -> bool {
+pub fn visible(h: HWND) -> bool {
     unsafe { IsWindowVisible(h).as_bool() }
 }
 
-fn wait(what: impl Fn() -> bool, ms: u64) -> bool {
+pub fn wait(what: impl Fn() -> bool, ms: u64) -> bool {
     let t = Instant::now();
     while t.elapsed() < Duration::from_millis(ms) {
         if what() {
@@ -72,7 +72,7 @@ fn pause(at: &str) {
 }
 
 /// The visible rectangle (without the invisible resize border).
-fn rect(h: HWND) -> RectI {
+pub fn rect(h: HWND) -> RectI {
     ruya_win::windowing::enumerator::frame_bounds(h)
 }
 
@@ -100,7 +100,7 @@ fn height(h: HWND) -> i32 {
     rect(h).height
 }
 
-fn run(demo: bool, ui: Ui) {
+fn run(demo: bool, input: bool, ui: Ui) {
     let mut fails = 0;
     let mut check = |ok: bool, what: &str| {
         println!("{} {what}", if ok { "PASS" } else { "FAIL" });
@@ -292,6 +292,9 @@ fn run(demo: bool, ui: Ui) {
     check(wait(|| visible(panel), 2000), "and shows it again");
     check(info::foreground() == before || before.is_invalid(), "the foreground window is unchanged");
 
+    if input {
+        crate::selftest_input::run(&ui, &mut check);
+    }
     println!("RESULT: {}", if fails == 0 { "ALL PASS".to_string() } else { format!("{fails} FAIL") });
     if let Some(t) = crate::tray() {
         t.remove();

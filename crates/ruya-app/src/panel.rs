@@ -29,8 +29,12 @@ const PAD: f32 = 12.0;
 const GAP: f32 = 8.0;
 /// The audience preview's box, DIPs (16:9).
 const PREVIEW: (f32, f32) = (WIDTH - 24.0, (WIDTH - 24.0) * 9.0 / 16.0);
-/// The strip (F5), DIPs: the state dot, Add an app, Cover, a rule, Open.
-const STRIP: (f32, f32) = (44.0, 12.0 + 26.0 + 3.0 * 34.0 + 9.0);
+/// The strip (F5), DIPs: padding, the state dot, Add an app, Cover, a rule, Open, padding.
+pub const STRIP: (f32, f32) = (44.0, STRIP_PAD * 2.0 + STRIP_DOT + 3.0 * STRIP_BUTTON + STRIP_RULE);
+pub const STRIP_PAD: f32 = 6.0;
+pub const STRIP_DOT: f32 = 26.0;
+pub const STRIP_BUTTON: f32 = 34.0;
+const STRIP_RULE: f32 = 9.0;
 
 /// How the control panel is showing (C#: `PanelMode`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -437,7 +441,7 @@ impl Panel {
         v_flex()
             .size_full()
             .items_center()
-            .py(px(6.))
+            .py(px(STRIP_PAD))
             .bg(theme.background)
             .text_color(theme.foreground)
             .border_l_1()
@@ -469,12 +473,13 @@ impl Panel {
                 Button::new("strip-cover")
                     .ghost()
                     .small()
+                    .h(px(STRIP_BUTTON))
                     .label("◐")
                     .selected(state == PresentationState::Covered)
                     .tooltip(format!("Hide from the audience ({}) · click again to unhide", keys.toggle_cover))
                     .on_click(move |_, _, cx| m.update(cx, |r, cx| r.toggle(StateToggle::Cover, cx))),
             )
-            .child(div().w(px(28.)).h(px(1.)).my(px(4.)).bg(theme.border))
+            .child(div().w(px(28.)).h(px(1.)).my(px((STRIP_RULE - 1.0) / 2.0)).bg(theme.border))
             .child(
                 Button::new("strip-open")
                     .ghost()
@@ -576,7 +581,7 @@ pub fn open(args: Args, cx: &mut App) {
     .detach();
     show(cx);
     if args.self_test {
-        crate::selftest::start(demo, cx);
+        crate::selftest::start(demo, args.input, cx);
     }
 }
 
