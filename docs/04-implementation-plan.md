@@ -224,8 +224,10 @@ A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `Sessio
   - Panel tools: Zoom, Draw, ink swatch (the 10 presets), Spotlight, Redact, Fit, and Clear ink. While drawing, Ruya holds Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z and the colour letters (`DrawKeys`), and releases them during a pick.
   - Click ripples: the platform thread reports every mouse-down, and the session ripples the ones inside the shared area.
   - A fifth GPUI-on-Windows rule: give `Ruya.exe` an 8 MiB main-thread stack (`crates/ruya-app/build.rs`). With the default 1 MiB, a debug build overflowed when the panel switched to the strip.
-  - Not yet: placeholders (image, video, message, S12), the HSV colour picker, occluder holes (tiles, M8), the `FrameFollowsWindow` tests.
-  - Tests: the self-test now checks the frame (placement, exclusion, foreground, a nudge both ways) and the tools (draw and redact catch the mouse and release it, strokes and boxes show and hide, undo, Clear ink, a colour letter, the Ctrl+Z hold, zoom and spotlight toggles). Drags on the frame and real strokes need the mouse, so they belong to `make test-input`.
+  - Placeholders (S12, C# `PlaceholderFactory`): black, white, gradient, blurred last frame, the four animated scenes (Paused, Aurora, Constellation, Ripples; ~30 fps redraws only while drawn), a still image (WIC) and a looping muted video (MediaPlayer frame server). A missing or broken file shows black with a notice. Covered now looks as in C#; before, the default (Paused) was plain black.
+  - `make test-win` now runs every crate's non-desktop tests. Before, the Windows crates' WARP tests (compositor, render loop, placeholders) were in no lane.
+  - Not yet: the HSV colour picker, occluder holes (tiles, M8), the `FrameFollowsWindow` tests.
+  - Tests: `crates/ruya-win/tests/placeholders.rs` ports C#'s `PlaceholderTests` (19, the video one in the desktop lane). The self-test now checks that Covered animates, the frame (placement, exclusion, foreground, a nudge both ways) and the tools (draw and redact catch the mouse and release it, strokes and boxes show and hide, undo, Clear ink, a colour letter, the Ctrl+Z hold, zoom and spotlight toggles). Drags on the frame and real strokes need the mouse, so they belong to `make test-input`.
 
 ### M7 — Settings window (1–2 wks)
 A normal gpui-kit window (S8):

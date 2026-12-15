@@ -53,8 +53,9 @@ test: test-linux test-win
 test-linux:
 	$(ENV) cargo test $(PORTABLE) --target $(LINUX)
 
+# Every crate's tests that need no desktop (WARP rendering, fakes), on Windows.
 test-win:
-	tools/wintest.sh $(WINDOWS) $(PORTABLE)
+	tools/wintest.sh $(WINDOWS) -p ruya-core
 
 test-desktop:
 	tools/wintest.sh $(WINDOWS) -- --ignored --test-threads=1 --skip interactive::

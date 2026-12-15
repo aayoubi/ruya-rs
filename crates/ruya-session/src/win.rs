@@ -8,10 +8,10 @@ use std::time::Duration;
 use ruya_core::geometry::{PointI, RectI, SizeI};
 use ruya_core::presentation::PresentationState;
 use ruya_core::scenes::WindowCandidate;
-use ruya_core::settings::{PlaceholderKind, PlaceholderSettings};
+use ruya_core::settings::PlaceholderSettings;
 use ruya_core::window::WindowId;
 use ruya_win::capture::{FrameSource, WgcFrameSource, item_for_monitor, item_for_window};
-use ruya_win::graphics::{Compositor, Gpu, SolidPlaceholder};
+use ruya_win::graphics::{Compositor, Gpu};
 use ruya_win::output::{OutputWindow, PreviewSink, PreviewTap, RenderLoop, RenderTarget, RenderedSink};
 use ruya_win::windowing::enumerator::{self, hwnd};
 use ruya_win::windowing::monitors;
@@ -145,11 +145,11 @@ impl Pipeline for WinPipeline {
     }
 
     fn set_placeholder(&mut self, p: &PlaceholderSettings) -> Option<String> {
-        // Image, message, gradient, blurred and video placeholders come later (M6); until then they show black.
-        let colour = if p.kind == PlaceholderKind::White { SolidPlaceholder([1.0; 4]) } else { SolidPlaceholder::BLACK };
-        self.compositor.set_placeholder(Box::new(colour));
+        let (mut placeholder, error) = ruya_win::graphics::placeholders::create(&self.gpu, p);
+        placeholder.set_frame_ready(self.render.redraw_handle());
+        self.compositor.set_placeholder(placeholder);
         self.render.request_redraw();
-        None
+        error
     }
 }
 

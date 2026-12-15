@@ -3,6 +3,7 @@
 pub mod compositor;
 pub mod gpu;
 pub mod placeholder;
+pub mod placeholders;
 
 pub use compositor::Compositor;
 pub use gpu::{ContextGuard, Contexts, Gpu};

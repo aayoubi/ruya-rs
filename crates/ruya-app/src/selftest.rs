@@ -270,6 +270,15 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Frozen, "Frozen");
     let tip = ui.run(|cx| crate::tray::tooltip(ruya(cx).read(cx)));
     check(tip == "Ruya – Frozen", &format!("the tray tooltip follows ({tip:?})"));
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Covered, cx)));
+    check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Covered, "Covered");
+    // A still picture renders once; the animation keeps the (4 fps) preview coming.
+    std::thread::sleep(Duration::from_millis(300));
+    let seq = ui.run(|cx| ruya(cx).read(cx).preview_seq);
+    std::thread::sleep(Duration::from_millis(1000));
+    let frames = ui.run(|cx| ruya(cx).read(cx).preview_seq) - seq;
+    check(frames >= 2, &format!("the Paused placeholder moves for the audience ({frames} preview frames in 1 s)"));
+    pause("covered");
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Live, cx)));
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Live, "back to Live");
 
