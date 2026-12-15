@@ -17,11 +17,12 @@ CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
 VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release run share test test-linux test-win test-desktop test-input check clippy fmt spike shaders fixtures fixtures-verify parity clean
+.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt spike shaders fixtures fixtures-verify parity clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
 	@echo "make release [ARCH=arm64]      release build"
+	@echo "make dist                      release zips for x64 and ARM64 (dist/Ruya-VERSION-win-ARCH.zip)"
 	@echo "make run [ARGS=--demo]         build and start Ruya"
 	@echo "make test                      Linux tests (core, session) + Windows tests (no input)"
 	@echo "make test-desktop              tests that open windows on the desktop (serial, no input)"
@@ -40,6 +41,19 @@ build:
 
 release:
 	$(CARGO) build --release --target $(TARGET)
+
+# One zip per architecture holding Ruya.exe (GPUI's shaders, the icon and the version resource are
+# inside it) and the README.
+VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+dist:
+	mkdir -p dist
+	@for arch in x64 arm64; do \
+		target=$$([ $$arch = arm64 ] && echo aarch64-pc-windows-msvc || echo x86_64-pc-windows-msvc); \
+		$(CARGO) build --release -p ruya-app --target $$target || exit 1; \
+		zip -j -X -q -o dist/Ruya-$(VERSION)-win-$$arch.zip.new $(CARGO_TARGET_DIR)/$$target/release/Ruya.exe README.md || exit 1; \
+		mv -f dist/Ruya-$(VERSION)-win-$$arch.zip.new dist/Ruya-$(VERSION)-win-$$arch.zip; \
+		echo "dist/Ruya-$(VERSION)-win-$$arch.zip"; \
+	done
 
 run: build
 	$(BIN)/Ruya.exe $(ARGS)

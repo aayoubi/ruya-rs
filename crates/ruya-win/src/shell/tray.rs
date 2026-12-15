@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::*;
@@ -76,7 +76,11 @@ impl Tray {
                 Some(hinstance.into()),
                 None,
             )?;
-            let state = Box::new(State { sender, icon: dot_icon(32)?, tip: tip.to_string() });
+            let icon = match app_icon(hinstance.into()) {
+                Some(i) => i,
+                None => dot_icon(32)?,
+            };
+            let state = Box::new(State { sender, icon, tip: tip.to_string() });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize);
             add(hwnd);
             Ok((Self { handle: TrayHandle { hwnd: hwnd.0 as isize } }, receiver))
@@ -235,6 +239,18 @@ pub fn dot_pixels(size: i32) -> Vec<u32> {
         }
     }
     px
+}
+
+/// The executable's own icon (resource 1) at the small-icon size, as C# showed `ruya.ico`; `None`
+/// for executables without one (tests, the CLI), which get the dot.
+fn app_icon(hinstance: HINSTANCE) -> Option<HICON> {
+    unsafe {
+        let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+        #[allow(clippy::manual_dangling_ptr)] // MAKEINTRESOURCE(1): an id in the pointer, never read
+        let id = windows::core::PCWSTR(1 as *const u16);
+        let h = LoadImageW(Some(hinstance), id, IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR).ok()?;
+        Some(HICON(h.0))
+    }
 }
 
 fn dot_icon(size: i32) -> Result<HICON> {

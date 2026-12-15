@@ -21,6 +21,7 @@ Windows 11 only. Built from WSL with cargo-xwin.
 
 ```
 make build            # debug build (ARCH=arm64 for ARM64)
+make dist             # release zips for x64 and ARM64: dist/Ruya-VERSION-win-{x64,arm64}.zip
 make run ARGS=--demo  # start Ruya; --demo leaves its UI visible to screen capture
 make test             # Linux tests + Windows tests that need no desktop
 make test-desktop     # tests that open windows on the desktop (no input)
@@ -31,4 +32,8 @@ make share REGION=100,100,1280,720   # share a region headless, then share "Shar
 make parity           # every ported C# test has a Rust test of the same name
 ```
 
-Setup: rustup (stable), `cargo install cargo-xwin`, clang/lld, and WSL interop enabled. Build output goes to `~/.cache/rsruya-target`.
+Setup: rustup (stable), `cargo install cargo-xwin`, clang/lld/llvm-rc, and WSL interop enabled. Build output goes to `~/.cache/rsruya-target`.
+
+## Release
+
+`make dist`, then go through `docs/qa-checklist.md` on x64 and ARM64. Each zip holds `Ruya.exe` (self-contained: no installer, no runtime) and this README. Changes are listed in `CHANGELOG.md`; guidance for coding agents is in `AGENTS.md`.

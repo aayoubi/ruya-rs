@@ -5,3 +5,11 @@ target = "x86_64-pc-windows-msvc"
 # gpui_renderer_d3d11 needs precompiled shaders when not built on Windows. Rebuild them with
 # `make shaders` after a GPUI upgrade (the .hlsl must match the crate version).
 GPUI_SHADERS_DIR = { value = "shaders/gpui_renderer_d3d11-0.3.0", relative = true }
+
+# Link the C runtime statically: a clean Windows 11 has the UCRT but not VCRUNTIME140.dll, so the
+# release zip needs no Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
