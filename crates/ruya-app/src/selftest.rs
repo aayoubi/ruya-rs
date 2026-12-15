@@ -12,8 +12,9 @@ use ruya_core::presentation::PresentationState;
 use ruya_core::scenes::SwitchItem;
 use ruya_session::Backend as _;
 use ruya_win::windowing::{exclusion, info, presenter};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LEFT, VK_RIGHT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::model::ruya;
@@ -74,6 +75,12 @@ fn pause(at: &str) {
 /// The visible rectangle (without the invisible resize border).
 pub fn rect(h: HWND) -> RectI {
     ruya_win::windowing::enumerator::frame_bounds(h)
+}
+
+/// The window rectangle (layered windows have no invisible border).
+fn win_rect(h: HWND) -> RectI {
+    let r = info::rect(h);
+    RectI::from_edges(r.left, r.top, r.right, r.bottom)
 }
 
 /// What a drag does, without the mouse: the window moves, then its move loop ends. First waits
@@ -160,6 +167,29 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(info::foreground() == before || before.is_invalid(), "starting a share left the foreground alone");
 
     let sharing_height = height(panel);
+
+    // --- the frame around the shared area (E1–E7)
+    let frame = HWND(ui.run(|cx| ruya(cx).read(cx).frame_hwnd().map_or(0, |h| h.0 as isize)) as *mut _);
+    check(wait(|| visible(frame), 2000), "the frame shows around the region");
+    let gutter = ruya_win::overlay::BAND / 2 + ruya_win::overlay::BORDER;
+    let around = RectI::new(region.x - gutter, region.y - gutter, region.width + 2 * gutter, region.height + 2 * gutter);
+    check(wait(|| win_rect(frame) == around, 2000), &format!("exactly around it ({:?})", win_rect(frame)));
+    check(excluded(frame), "the frame is excluded from capture as expected");
+    check(info::foreground() != frame, "the frame did not take the foreground");
+    pause("frame");
+    unsafe {
+        let _ = PostMessageW(Some(frame), WM_KEYDOWN, WPARAM(VK_RIGHT.0 as usize), LPARAM(0));
+    }
+    let moved = RectI::new(region.x + 10, region.y, region.width, region.height);
+    check(
+        wait(|| ui.run(|cx| ruya(cx).read(cx).session.target_screen_rect()) == Some(moved), 2000),
+        "→ on the frame nudges the shared region 10 px",
+    );
+    check(wait(|| win_rect(frame).x == around.x + 10, 2000), "and the frame follows");
+    unsafe {
+        let _ = PostMessageW(Some(frame), WM_KEYDOWN, WPARAM(VK_LEFT.0 as usize), LPARAM(0));
+    }
+    check(wait(|| ui.run(|cx| ruya(cx).read(cx).session.target_screen_rect()) == Some(region), 2000), "← nudges it back");
 
     // --- presentation states (A3)
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Frozen, cx)));
@@ -280,6 +310,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
     // --- stopping
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.stop(cx)));
     check(!ui.run(|cx| ruya(cx).read(cx).is_sharing()), "Stop sharing stops");
+    check(wait(|| !visible(frame), 2000), "the frame goes with it");
     check(wait(|| !unsafe { IsWindow(Some(out)).as_bool() }, 3000), "the Sharing Region window is gone");
     check(wait(|| rect(panel).width == full.width, 3000), "stopping reopens the full panel");
     check(

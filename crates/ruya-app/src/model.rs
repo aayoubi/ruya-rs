@@ -16,6 +16,7 @@ use ruya_session::{Backend, CaptureTarget, FollowMeController, Session, SessionE
 use ruya_win::graphics::Gpu;
 use ruya_win::input::HotkeyRegistration;
 use ruya_win::output::PreviewFrame;
+use ruya_win::overlay::{FrameSpec, OverlayCommand, OverlayEvent, Overlays};
 use ruya_win::platform::{Platform, PlatformCommand, PlatformEvent};
 
 use crate::panel::PanelMode;
@@ -29,6 +30,10 @@ pub struct Ruya {
     store: Option<SettingsStore>,
     pub quick: QuickSwitch,
     platform: Option<Platform>,
+    /// The presenter-only overlays (the frame), on their own thread.
+    overlays: Option<Overlays>,
+    /// The frame as last sent, so only changes are sent.
+    frame_sent: Option<FrameSpec>,
     follow: FollowMeController,
     follow_switch: async_channel::Receiver<SwitchItem>,
     /// What the presenter should know (a refusal, a closed window); cleared after a while.
@@ -87,6 +92,13 @@ impl Ruya {
                 (None, None)
             }
         };
+        let (overlays, overlay_rx) = match Overlays::start() {
+            Ok((o, rx)) => (Some(o), Some(rx)),
+            Err(e) => {
+                tracing::error!("overlays not started (no frame): {e}");
+                (None, None)
+            }
+        };
         // Follow me asks for a switch; the model makes it after the event that asked has been handled.
         let (follow_tx, follow_rx) = async_channel::unbounded::<SwitchItem>();
         let follow = FollowMeController::new(
@@ -102,6 +114,8 @@ impl Ruya {
             store,
             quick: QuickSwitch::new(),
             platform,
+            overlays,
+            frame_sent: None,
             follow,
             follow_switch: follow_rx,
             notice: None,
@@ -142,6 +156,15 @@ impl Ruya {
             cx.spawn(async move |cx| {
                 while let Ok(ev) = rx.recv().await {
                     cx.update(|cx| e.update(cx, |r, cx| r.on_platform(ev, cx)));
+                }
+            })
+            .detach();
+        }
+        if let Some(rx) = overlay_rx {
+            let e = entity.clone();
+            cx.spawn(async move |cx| {
+                while let Ok(ev) = rx.recv().await {
+                    cx.update(|cx| e.update(cx, |r, cx| r.on_overlay(ev, cx)));
                 }
             })
             .detach();
@@ -248,6 +271,61 @@ impl Ruya {
             crate::tray::sync(self);
             cx.notify();
         }
+        self.sync_frame();
+    }
+
+    /// The frame around the shared area, as the session stands now (C#: `FrameOverlayWindow`).
+    fn frame_spec(&self) -> Option<FrameSpec> {
+        let s = &self.session;
+        if !s.is_active() || s.is_tiled() {
+            return None; // tiles get their frames in M8
+        }
+        let region = s.target_screen_rect()?;
+        let colors = &self.settings.colors;
+        let hex = match s.state() {
+            PresentationState::Live => &colors.live,
+            PresentationState::Frozen => &colors.frozen,
+            PresentationState::Covered => &colors.covered,
+        };
+        let [r, g, b, _] = ruya_session::colors::to_rgba(hex, [1.0, 0.0, 0.0, 1.0]);
+        let rgb = ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8 | (b * 255.0) as u32;
+        let target = s.target()?;
+        Some(FrameSpec {
+            region,
+            color: rgb,
+            dashed: s.draw_on() || s.redact_on(),
+            editable: true,
+            region_share: matches!(target, CaptureTarget::Region(_)),
+            follow: target.hwnd(),
+            note: s.output_overlaps_region().then(|| "⚠ Output window overlaps this region".to_string()),
+            zoom: if s.zoom_on() { s.zoom_screen_rect() } else { None },
+        })
+    }
+
+    fn sync_frame(&mut self) {
+        let spec = self.frame_spec();
+        if spec != self.frame_sent {
+            self.frame_sent = spec.clone();
+            if let Some(o) = &self.overlays {
+                o.send(OverlayCommand::Frame(spec));
+            }
+        }
+    }
+
+    fn on_overlay(&mut self, ev: OverlayEvent, cx: &mut Context<Self>) {
+        match ev {
+            OverlayEvent::FrameRequested(r) => {
+                if self.session.is_active() {
+                    self.session.update_target_screen_rect(r);
+                    self.pump(cx);
+                }
+            }
+        }
+    }
+
+    /// The frame's window, for tests.
+    pub fn frame_hwnd(&self) -> Option<windows::Win32::Foundation::HWND> {
+        self.overlays.as_ref().map(|o| o.frame_hwnd())
     }
 
     pub fn send(&self, c: PlatformCommand) {
