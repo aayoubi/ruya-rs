@@ -7,6 +7,8 @@
 
 pub mod capture;
 pub mod graphics;
+pub mod input;
 pub mod output;
+pub mod platform;
 pub mod shell;
 pub mod windowing;

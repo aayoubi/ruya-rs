@@ -30,10 +30,17 @@ pub struct SolidColorTestWindow {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Posted to a test window: its thread stops answering for wParam milliseconds.
+const WM_HANG: u32 = WM_APP + 5;
+
 unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == WM_DESTROY {
             PostQuitMessage(0);
+        }
+        if msg == WM_HANG {
+            std::thread::sleep(Duration::from_millis(wp.0 as u64));
+            return LRESULT(0);
         }
         DefWindowProcW(h, msg, wp, lp)
     }
@@ -90,6 +97,19 @@ impl SolidColorTestWindow {
     pub fn move_to(&self, r: RectI) {
         unsafe {
             let _ = SetWindowPos(self.hwnd(), None, r.x, r.y, r.width, r.height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    pub fn minimize(&self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd(), SW_MINIMIZE);
+        }
+    }
+
+    /// The window's thread stops answering messages for `d` (a hung app).
+    pub fn hang(&self, d: Duration) {
+        unsafe {
+            let _ = PostMessageW(Some(self.hwnd()), WM_HANG, WPARAM(d.as_millis() as usize), LPARAM(0));
         }
     }
 
@@ -157,6 +177,25 @@ impl PumpThread {
     }
 }
 
+thread_local! {
+    static KEPT: std::cell::RefCell<Vec<Box<dyn std::any::Any>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl PumpThread {
+    /// Makes a thread-bound object (a hook, a watcher) on the pump thread and keeps it there.
+    pub fn keep<T: 'static>(&self, make: impl FnOnce() -> T + Send + 'static) {
+        self.invoke(move || KEPT.with_borrow_mut(|k| k.push(Box::new(make()))));
+    }
+
+    /// Drops everything kept on the pump thread.
+    pub fn drop_kept(&self) {
+        self.invoke(|| {
+            let kept = KEPT.with_borrow_mut(std::mem::take);
+            drop(kept);
+        });
+    }
+}
+
 impl Drop for PumpThread {
     fn drop(&mut self) {
         unsafe {
@@ -166,4 +205,50 @@ impl Drop for PumpThread {
             let _ = t.join();
         }
     }
+}
+
+/// Presses the keys in order and releases them in reverse, in one `SendInput` call. Real input:
+/// only from tests in an `interactive` module.
+pub fn key_chord(vks: &[u16]) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |vk: u16, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() },
+        },
+    };
+    let mut inputs: Vec<INPUT> = vks.iter().map(|&vk| key(vk, false)).collect();
+    inputs.extend(vks.iter().rev().map(|&vk| key(vk, true)));
+    unsafe {
+        SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Moves to a physical screen point and left-clicks. Real input: only from `interactive` tests.
+pub fn click(x: i32, y: i32) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let (vx, vy, vw, vh) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    let ax = ((x - vx) as i64 * 65535 / (vw - 1).max(1) as i64) as i32;
+    let ay = ((y - vy) as i64 * 65535 / (vh - 1).max(1) as i64) as i32;
+    let m = |flags: MOUSE_EVENT_FLAGS| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT { dx: ax, dy: ay, dwFlags: flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, ..Default::default() },
+        },
+    };
+    unsafe {
+        SendInput(&[m(MOUSEEVENTF_MOVE), m(MOUSEEVENTF_LEFTDOWN), m(MOUSEEVENTF_LEFTUP)], size_of::<INPUT>() as i32);
+    }
+}
+
+/// Raises a WinEvent as if Windows had (no input involved).
+pub fn notify_win_event(event: u32, hwnd: HWND, id_object: i32) {
+    unsafe { windows::Win32::UI::Accessibility::NotifyWinEvent(event, hwnd, id_object, 0) };
 }

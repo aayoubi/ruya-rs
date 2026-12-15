@@ -17,15 +17,16 @@ CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
 VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release run share test test-linux test-win test-desktop check clippy fmt spike shaders fixtures fixtures-verify parity clean
+.PHONY: help build release run share test test-linux test-win test-desktop test-input check clippy fmt spike shaders fixtures fixtures-verify parity clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
 	@echo "make release [ARCH=arm64]      release build"
 	@echo "make run [ARGS=--demo]         build and start Ruya"
 	@echo "make test                      Linux tests (core, session) + Windows tests (no input)"
-	@echo "make test-desktop              tests that open windows on the desktop or inject input:"
-	@echo "                               serial, and never while you are typing"
+	@echo "make test-desktop              tests that open windows on the desktop (serial, no input)"
+	@echo "make test-input                tests that inject keys/clicks or take the foreground:"
+	@echo "                               run them yourself, never while you are typing"
 	@echo "make check                     fmt check + clippy + test + the app's self-test"
 	@echo "make spike S=s1-panel ARGS=--auto   build and run one Phase 0 spike"
 	@echo "make shaders                   recompile GPUI's D3D11 shaders (after a GPUI upgrade)"
@@ -56,7 +57,11 @@ test-win:
 	tools/wintest.sh $(WINDOWS) $(PORTABLE)
 
 test-desktop:
-	tools/wintest.sh $(WINDOWS) -- --ignored --test-threads=1
+	tools/wintest.sh $(WINDOWS) -- --ignored --test-threads=1 --skip interactive::
+
+# Real keyboard/mouse input and foreground changes: run it yourself, hands off the keyboard.
+test-input:
+	tools/wintest.sh $(WINDOWS) -- --ignored --test-threads=1 interactive::
 
 check:
 	$(ENV) cargo fmt $(PORTABLE) $(WINDOWS) --check
@@ -89,6 +94,7 @@ fixtures:
 # Every C# Core test has a Rust test of the same name.
 # Windows test classes ported so far (milestone by milestone).
 WIN_PORTED := CompositorTests RenderLoopTests PreviewTapTargetTests OffscreenCaptureTests OutputWindowTests WgcFrameSourceTests \
+  GlobalHotkeysTests LowLevelHooksTests WindowTrackerTests ForegroundWatcherTests WindowEnumeratorTests CaptureExclusionTests \
   --later PreviewTapTargetTests.TiledLoop_FeedsThePreview
 
 parity:

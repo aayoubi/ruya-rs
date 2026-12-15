@@ -150,6 +150,14 @@ Port `Ruya.Core` file by file with its tests (same test names, `rstest` for theo
 - `PlatformCommand`/`PlatformEvent` enums and the channel pair.
 - Port `GlobalHotkeysTests`, `LowLevelHooksTests`, `WindowTrackerTests`, `ForegroundWatcherTests`, `WindowEnumeratorTests`, `CaptureExclusionTests`.
 - **Exit:** desktop tests green; a hung foreign app never delays hook callbacks (S11-style test).
+- **Status (2026-12-15):** done; the input lane is left for a hands-off run. Notes:
+  - `ruya-win::platform::Platform` starts the thread; `send(PlatformCommand)`, `call(timeout, f)` for one-off work there, events on an `async_channel::Receiver<PlatformEvent>`. Commands wake it through a message-only window (thread messages are lost in modal loops).
+  - Follow me's input time is noted inline in the LL hooks and travels with each `Foreground` event (`ms_since_input`); `ForgetInput` after a switch.
+  - Hook, WinEvent and message-window callbacks are thread-local maps keyed by handle, so a dropped owner never leaves a dangling callback (C#'s "collected delegate" crashes). The LL hooks are installed once per thread and shared.
+  - Nothing on the platform thread sends a message without a timeout: titles come from `InternalGetWindowText`; `small_icon` (up to 3 × 100 ms on a hung app) runs off the platform thread, because Windows drops LL hooks that stall.
+  - The tracker also reports title changes (`EVENT_OBJECT_NAMECHANGE`); `window_at` also skips click-through windows (S6).
+  - Test lanes: `make test-desktop` (windows, no input) and `make test-input` (`interactive::` tests: injected keys/clicks, foreground changes; run by hand). `tests/platform.rs::hung_app_never_delays_the_platform_thread` is the exit check.
+  - Parity: 66 of 67 in the ported Windows test classes (the tiled one waits for M8).
 
 ### M4 — `ruya-session` (2–3 wks)
 A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `SessionStarter`, `SceneResolver`, `CaptureTarget`, `FollowMeController`, `TileStackingController`, `TiledPipeline`:
