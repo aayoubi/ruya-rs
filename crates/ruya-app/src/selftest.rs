@@ -571,6 +571,20 @@ fn run(demo: bool, input: bool, ui: Ui) {
         check(notice.as_deref() == Some("Already in the share"), &format!("a second time says it is in already ({notice:?})"));
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(b), cx)));
         check(ui.run(move |cx| ruya(cx).read(cx).session.target().and_then(|t| t.hwnd())) == Some(a), "unticked: alone again");
+        // Follow app ⚓ (A10): back to a fixed region over the same area, then following the window again.
+        let area = ui.run(|cx| ruya(cx).read(cx).session.target_screen_rect());
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle_follow_app(cx)));
+        let now = ui.run(|cx| ruya(cx).read(cx).session.target().cloned());
+        check(
+            matches!(&now, Some(ruya_session::CaptureTarget::Region(t)) if Some(t.region) == area),
+            &format!("⚓ off: a fixed region over the same area ({now:?})"),
+        );
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle_follow_app(cx)));
+        let (follows, same_output) = ui.run(move |cx| {
+            let r = ruya(cx).read(cx);
+            (r.session.target().and_then(|t| t.hwnd()), r.session.output_id() == output)
+        });
+        check(follows == Some(a) && same_output, &format!("⚓ on: it follows the window again, same output ({follows:?})"));
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(a), cx)));
         check(info::foreground() == before || before.is_invalid(), "tiling left the foreground alone");
     }

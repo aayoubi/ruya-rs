@@ -122,7 +122,9 @@ fn shareable(skip_own_process: bool, include_minimized: bool) -> Vec<(HWND, Stri
     let own = unsafe { GetCurrentProcessId() };
     let mut list = Vec::new();
     enum_windows(|h| {
-        if !visible(h, include_minimized) || (skip_own_process && process_id(h) == own) {
+        // The self-test's probe windows stand in for other apps' windows.
+        let own_window = process_id(h) == own && class_name(h) != super::probe::CLASS;
+        if !visible(h, include_minimized) || (skip_own_process && own_window) {
             return true;
         }
         let cls = class_name(h);

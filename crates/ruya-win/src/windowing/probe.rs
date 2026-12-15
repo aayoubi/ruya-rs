@@ -1,5 +1,6 @@
 //! Solid-colour windows for the app's self-test to share (tiling needs real windows). They never
-//! take the foreground, and the exclusion net leaves them capturable.
+//! take the foreground, and the exclusion net leaves them capturable. Topmost, so they are the
+//! front windows over their area (Follow app picks the front-most), without being activated.
 
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -76,7 +77,7 @@ unsafe fn create(specs: &[(u32, RectI)]) -> windows::core::Result<Vec<WindowId>>
         for (i, (rgb, r)) in specs.iter().enumerate() {
             let title: Vec<u16> = format!("Ruya probe {}\0", i + 1).encode_utf16().collect();
             let h = CreateWindowExW(
-                WS_EX_NOACTIVATE,
+                WS_EX_NOACTIVATE | WS_EX_TOPMOST,
                 w!("RuyaSelfTestProbe"),
                 windows::core::PCWSTR(title.as_ptr()),
                 WS_POPUP | WS_CAPTION,

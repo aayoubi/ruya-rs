@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::label::Label;
-use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ruya_core::geometry::{Display, PanelPlacement, PointI, RectI, SizeI, StripPlacement};
@@ -299,6 +299,9 @@ impl Render for Panel {
             .tooltip("Ink colour")
             .selected(crate::colour::is_open())
             .on_click(|_, _, cx| crate::colour::toggle(cx));
+        // Follow app ⚓ (A10): a region inside one window follows that window; a window share goes
+        // back to a fixed region (C#: RefreshFollow).
+        let follow = follow_button(r, &model);
         let tools = h_flex()
             .flex_wrap()
             .gap_1()
@@ -310,7 +313,8 @@ impl Render for Panel {
             .child(div().w(px(1.)).h(px(18.)).bg(theme.border))
             .when(can_fit, |d| {
                 d.child(tool("fitToWindow", "Fit", false, format!("Fit the region to the window under it ({})", keys.fit_to_window)))
-            });
+            })
+            .children(follow);
         let verb = if sharing { "Switch to" } else { "Share" };
         let mut share_row = h_flex()
             .gap_1()
@@ -564,6 +568,39 @@ fn state_dot(state: Option<PresentationState>, cx: &App) -> Div {
         Some(PresentationState::Covered) => dot.border_color(muted).bg(muted),
         None => dot.border_color(muted),
     }
+}
+
+fn follow_button(r: &Ruya, model: &Entity<Ruya>) -> Option<Button> {
+    use ruya_session::CaptureTarget;
+    let (enabled, lit, tip) = match r.session.target()? {
+        CaptureTarget::Region(t) => match r.follow_candidate(t.region) {
+            Some(app) => (
+                true,
+                false,
+                format!(
+                    "Follow {app}: share the {app} window, cropped to this area.\nIt moves with the window, and nothing on top of it reaches the audience.\nIts menus and popups won't show."
+                ),
+            ),
+            None => (false, false, "Follow app: move the region inside a single window first".to_string()),
+        },
+        CaptureTarget::Window(w) => {
+            let app = app_name(&r.session.backend().describe(w.hwnd).exe).to_string();
+            (true, true, format!("Following {app}. Click to share this area as a fixed region again (menus and popups show)."))
+        }
+        CaptureTarget::Tiled(_) => {
+            (false, false, "Follow app is off while windows are tiled: each tile already follows its window".to_string())
+        }
+    };
+    let m = model.clone();
+    Some(
+        Button::new("follow-app")
+            .xsmall()
+            .label("⚓")
+            .selected(lit)
+            .disabled(!enabled)
+            .tooltip(tip)
+            .on_click(move |_, _, cx| m.update(cx, |r, cx| r.toggle_follow_app(cx))),
+    )
 }
 
 fn chip_label(r: &Ruya, item: &SwitchItem) -> String {

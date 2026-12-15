@@ -645,6 +645,25 @@ impl Ruya {
         }
     }
 
+    /// Follow app ⚓ (A10): a region inside one window becomes a share of that window cropped
+    /// alike; a window share goes back to a fixed region over the same area. The output stays.
+    pub fn toggle_follow_app(&mut self, cx: &mut Context<Self>) {
+        let windows = ruya_win::windowing::enumerator::bounds(true);
+        let mut notes = Vec::new();
+        starter::try_toggle_follow(&mut self.session, &windows, &mut |m| notes.push(m));
+        for n in notes {
+            self.notify(n, cx);
+        }
+        self.pump(cx);
+    }
+
+    /// The app a shared region would follow (the front-most window holding it), by name.
+    pub fn follow_candidate(&self, region: RectI) -> Option<String> {
+        let windows = ruya_win::windowing::enumerator::bounds(true);
+        let (hwnd, _) = ruya_core::geometry::FollowApp::suggest(&windows, region)?;
+        Some(app_name(&self.session.backend().describe(hwnd).exe).to_string())
+    }
+
     /// The add-front-app hotkey: the foreground window is the presented app (the panel never takes focus).
     fn add_front_app_hotkey(&mut self, cx: &mut Context<Self>) {
         let front = ruya_win::windowing::enumerator::id(ruya_win::windowing::info::foreground());
