@@ -1,0 +1,8 @@
+[package]
+name = "s10-hello"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+windows.workspace = true

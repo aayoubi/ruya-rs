@@ -1,0 +1,7 @@
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[env]
+# gpui_renderer_d3d11 needs precompiled shaders when not built on Windows. Rebuild them with
+# `make shaders` after a GPUI upgrade (the .hlsl must match the crate version).
+GPUI_SHADERS_DIR = { value = "shaders/gpui_renderer_d3d11-0.3.0", relative = true }

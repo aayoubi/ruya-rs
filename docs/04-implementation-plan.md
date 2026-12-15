@@ -1,0 +1,284 @@
+# Ruya in Rust: implementation plan
+
+Status: **Phase 0 is complete; no showstoppers.** This plan replaces sections 2, 5 and 7 of `03-rust-port-plan.md` where they differ. The evidence is in `spikes.md` (S1–S12).
+
+Inputs: `01-codebase-analysis.md` (C# structure), `02-feature-inventory.md` (feature IDs A1…I5), `spikes.md` (what was proven, and how).
+
+---
+
+## 1. Feasibility verdict
+
+Every feature in the inventory can be built with Rust, the `windows` crate and gpui-kit 1.0.0 on Windows 11. Nothing needs a fork of GPUI or gpui-kit. Five things need a workaround, all proven in the spikes:
+
+| Constraint found | Workaround (proven) | Spike |
+|---|---|---|
+| GPUI activates its windows on click (`MA_ACTIVATE`). | `WS_EX_NOACTIVATE`, plus a subclass answering `MA_NOACTIVATE`. | S1 |
+| `Window::activate_window()` injects an Alt key press. | Never call it. Take the foreground with `SetForegroundWindow` right after the presenter's input. | S1, S4, S7 |
+| GPUI popovers, menus and tooltips are clipped to their window (no anchored popups on Windows). | Separate PopUp windows for menus and lists. Tooltips stay inside the panel, which is big enough. | S3, S4, S7 |
+| gpui-kit's `Root` paints an opaque background, so "transparent" windows aren't. | Clear `Root`'s own style background. | S6 |
+| Debug cross-builds of GPUI get placeholder shaders. | Precompiled `.cso` shaders via `GPUI_SHADERS_DIR` (`make shaders`). | S10 |
+
+Still to check by hand. None of these is a feasibility risk, because the same Win32 recipes already work in the shipping C# app:
+- Teams/Meet/Zoom sharing the off-screen "Sharing Region" window. S9 already checks it with a window capture, the way meeting apps capture.
+- Mixed-DPI monitors (this machine has one). The design avoids windows that span monitors (§3).
+- Running an ARM64 build (it builds; this machine is x64).
+
+## 2. Architecture (final)
+
+### 2.1 Crates
+
+```
+crates/
+  ruya-core     pure Rust: no windows, no gpui. All decisions and their tests. Builds and tests on Linux.
+  ruya-win      Windows platform layer: GPU, capture, output, compositor, overlays, hooks, windowing, shell.
+  ruya-session  toolkit-free orchestration: Session::handle(Command) -> Vec<Event>, platform behind traits.
+  ruya-app      the gpui-kit shell, binary "Ruya": panel, strip, popups, pickers, settings, tray, theme, startup.
+  ruya-cli      headless dev tool: --share-region, stdin commands (Phase 2 milestone, kept for tests).
+tools/
+  gpui-shaders  compiles GPUI's HLSL with d3dcompiler_47 (exists).
+spikes/         kept as reference until M10, then removed.
+```
+
+Dependency direction: `app → session → win → core`, and `app → core`. `session` never sees gpui; `win` never sees gpui.
+
+### 2.2 Which toolkit draws what (changed after S6)
+
+| Surface | Toolkit | Notes |
+|---|---|---|
+| Control panel, strip, window/screen list, cheatsheet, colour picker, tray menu | gpui-kit PopUp windows | Non-activating (S1), excluded (S2). The colour picker and tray menu take the foreground (S4, S7). |
+| Settings | gpui-kit normal window | Mica + dark title bar follow the system (S8). |
+| **Region and window pickers** | **gpui-kit**, transparent, one window per monitor | Moved from "raw Win32" after S6. Raw Win32 stays the fallback. |
+| Output window ("Sharing Region") + presenter ring | raw Win32 + DXGI flip swap chain | S9. |
+| Frame, ink, pen cursor, redaction outlines, tile overlays | raw Win32 layered windows (`UpdateLayeredWindow`), D2D-drawn | S11. Per-pixel alpha hit-testing across processes needs layered windows. |
+| Capture, compositor, effects, placeholders, preview tap | `windows` crate: WGC, D3D11, D2D, DirectWrite, WIC, MediaPlayer | S5, S9, S12. |
+| Tray icon | raw `Shell_NotifyIconW` (v4) on a hidden top-level window | S7. The menu is a gpui-kit window. |
+
+### 2.3 Threads
+
+| Thread | Owns |
+|---|---|
+| **Main (GPUI)** | gpui-kit windows, tray icon window, app state view. Receives `PlatformEvent`s over `async-channel`. |
+| **Platform** (own pump) | `RegisterHotKey`, LL mouse/keyboard hooks, WinEvent hooks (foreground, location, destroy, minimise), window tracker, overlays, Follow me, outside-click watch. Sends `PlatformEvent`. Receives `PlatformCommand` (posted message + queue). |
+| **Output** (own pump, one per output) | "Sharing Region" window and ring. |
+| **Render** (one per output) | `FrameSelector`, compositor, present, preview tap. Never waits on a window thread (S5: `SWP_ASYNCWINDOWPOS`). |
+| **WGC pool threads** | `FrameArrived`: copy the newest frame into the render loop's pending slot (`arc-swap`/`Mutex<Option<_>>`), then return. |
+| **Preview timer** | 200 ms readback → `Arc<RenderImage>` → main (S5). |
+| **Media** | MediaPlayer frame server callbacks (S12), copying under the context lock. |
+
+The D3D11 immediate context lives behind one `Mutex` (`Gpu::context`, C#'s `ContextLock`). D2D uses the same device and the same lock.
+
+### 2.4 Engineering rules learnt in Phase 0 (enforce in review)
+
+1. Never call `Window::activate_window()`. Never use gpui-kit system notifications (they call it).
+2. Presenter windows: `WS_EX_NOACTIVATE` + `MA_NOACTIVATE` subclass, shown with `focus: false`.
+3. Exclusion: exclude every known window explicitly, plus the process-wide WinEvent net. The only capturable window is the output window (`CAPTURABLE`). `--demo` skips both.
+4. Foreground is taken only right after the presenter's own input (a click on Ruya, a hotkey, a tray click), and only by the colour picker, pickers, tray menu and Settings. Give it back on Enter/Escape, before removing the window. After an outside click, don't (S4).
+5. gpui-kit `Input` binds Escape itself: handle Escape in `capture_key_down` on the popup root (S4).
+6. A never-active popup closes on outside clicks through the platform thread's LL mouse hook (S4).
+7. Transparent gpui-kit windows: clear `Root`'s background (S6).
+8. Never remove a window from inside its own update: `cx.defer` (S6).
+9. Full-screen surfaces are one window per monitor, never one spanning mixed DPI (S6).
+10. Overlays that follow a window change z-order only with `SWP_NOOWNERZORDER` or `SWP_ASYNCWINDOWPOS`. A plain change blocks ~1.6 s on a hung app (S11).
+11. Owning a foreign window: `AttachThreadInput(.., false)` after every placement (S11, C#'s DetachInput).
+12. Hooks copy, post and return. Never borrow shared state across a call that pumps messages. Re-entrancy guards are checked before any `RefCell` borrow (S5).
+13. Preview images: hand `Arc<RenderImage>` (BGRA) to the panel and keep no old ones; GPUI frees atlas tiles when the last `Arc` goes (S5).
+14. Theme: `Theme::sync_system_appearance` at startup and in `observe_window_appearance` (S8).
+15. WinRT event handlers must be `Send`. D3D interfaces get a newtype with `unsafe impl Send`, used only under the context lock (S12).
+16. Borderless capture: request it and ignore `SetIsBorderRequired`'s 0x80070490 (S9: no border appears).
+17. No network: before release, confirm `gpui_http_client` never runs (cargo-deny / a firewall test).
+
+## 3. Repository and build
+
+| Item | Decision |
+|---|---|
+| Toolchain | `rust-toolchain.toml`: stable, targets x86_64 + aarch64 `pc-windows-msvc`. Edition 2024. |
+| Build | `make build`, `make release ARCH=x64|arm64` with cargo-xwin from WSL. `CARGO_TARGET_DIR=~/.cache/rsruya-target`. |
+| Shaders | `shaders/gpui_renderer_d3d11-0.3.0/*.cso`, committed; regenerate with `make shaders` when GPUI is upgraded. |
+| Pins | `gpui-kit = "=1.0.0"` (GPUI 0.3.0), `windows = "0.62"`. Upgrades are deliberate tasks, with the spikes re-run. |
+| Lint | `make clippy` (deny warnings in crates, not spikes), `make fmt`. |
+| Tests | `make test` (core on Linux + Windows), `make test-win` (Windows non-desktop, WARP device), `make test-desktop` (real input, serial, never while the user types), `make qa` (prints the QA checklist sections per milestone). |
+| Logs | `tracing` to `%LOCALAPPDATA%\Ruya\logs\ruya.log`, rolling, no network sink. Panic hook writes the panic and backtrace there. |
+| Manifest | GPUI's embedded manifest gives PerMonitorV2 + Common Controls 6. Add version info and the icon through an `embed-resource` build script in `ruya-app` (`asInvoker`). |
+
+## 4. Milestones
+
+Estimates are focused single-developer weeks with agent help. Each milestone ends with its exit check, its ported tests green, and `spikes.md`-style notes for anything surprising.
+
+### M0 — Foundations (1 wk)
+- Workspace with the five crates and empty public APIs; Makefile targets above; `tracing` setup; panic hook.
+- Promote spike code into crates as the first real modules, with tests:
+  - `win.rs` → `ruya-win::windowing::{presenter, exclusion}`;
+  - `gpu.rs` → `ruya-win::graphics::gpu`;
+  - `tray.rs` → `ruya-win::shell::tray`;
+  - `tools/gpui-shaders` stays.
+- Settings fixture files copied from the C# repo (real `settings.json` variants: old Guckloch, pre-migration hotkeys, corrupt).
+- **Exit:** `make build` for both architectures, `make test` runs an empty suite, and a "hello panel" non-activating window starts from `ruya-app`.
+
+### M1 — `ruya-core` (2–3 wks) — no Windows needed
+Port `Ruya.Core` file by file with its tests (same test names, `rstest` for theories):
+1. geometry: `RectI`, `PointI`, `SizeI`, `CropInsets`, `RegionMath`, `FrameHitTest`, `SnapMath`, `OutputPlacement`, `PanelPlacement`, `StripPlacement`, `PreviewSize`, `WindowFit`, `FollowApp`, `TileLayout`, `TileStacking`, `ArrangedLayout`;
+2. presentation: `PresentationState`, `FrameAction`, `FrameSelector`, `StateToggles`;
+3. input: `HotkeyChord`, `VirtualKeys`, `Modifiers`, `OwnedHotkeys`, `DrawKeys`, `ShortcutSheet`;
+4. ink: `InkModel`, `InkStroke`, `InkHistory`, `InkPalette`, `Hsv`, `RippleModel`;
+5. effects: `Zoom`/`ZoomFollower`/`ViewRect`, `Redactions`, `WindowRedactions`;
+6. scenes: `Scene`, `SceneMatcher`, `SceneList`, `QuickSwitch`, `FollowMe` (already ported in S5: `decide`, `is_presenter_key`), `FrontAppAdd`, `NowSharing`, `TilePicks`, `TileSet`, `WindowChoices`, `ScreenChoices`;
+7. settings: `AppSettings` (serde camelCase, string enums, `#[serde(default)]`), `normalized()`, `SettingsStore` (atomic write, corrupt → `.bak`, Guckloch adoption), `HotkeyMigration`;
+8. theme: `ThemeKind`, `ColorContrast`, tokens (light/dark from `Tokens.*.xaml`) as plain data.
+- **Exit:** every ported Core test green on Linux and Windows. Golden tests: C# settings fixtures load, and saving writes JSON the C# app reads back unchanged.
+
+### M2 — Capture → output pipeline + `ruya-cli` (3 wks)
+`ruya-win::{graphics, capture, output}`:
+- `Gpu` (hardware; WARP for tests), `ContextLock`, readback helpers.
+- `WgcFrameSource`: monitor/window items, buffers ≥ the largest monitor and grown on demand, free-threaded pool, borderless request, `Closed` event, cursor toggle (S9).
+- `Compositor`: crop copy, retained texture, placeholder hook. `RenderLoop`: pending-frame slot, `FrameSelector` actions, keep-newest outside Live.
+- `OutputWindow`: styles, title, icon, `HTCAPTION` strip, no double-click, off-screen parking, `resize` (async), ring window, capturable. Hall-of-mirrors check (B6).
+- `PreviewTap` (S5), `MonitorInfoProvider`, `CaptureExclusion` (+ net).
+- `ruya-cli --share-region X,Y,W,H` with stdin `live|freeze|cover|quit`.
+- Port `RenderLoopTests`, `CompositorTests`, `OffscreenCaptureTests`, `OutputWindowTests` (WARP and Desktop lanes).
+- **Exit:** with the CLI, Teams shares "Sharing Region" live, and Frozen/Covered behave as in QA B1–B2, B7, C1–C3. **This is also the manual Teams check left over from S9.**
+
+### M3 — Platform thread (2 wks)
+`ruya-win::{input, windowing}` on the platform thread:
+- `GlobalHotkeys` (`RegisterHotKey`, taken hotkey → `PlatformEvent::HotkeyTaken`), `LowLevelHooks`, `AltMenuMask`, `WinEventHooks` (one static callback, a map keyed by hook handle), `ForegroundWatcher` (root owner), `WindowTracker` (location/destroy/minimise/restore, title changes), `WindowEnumerator` (z-order, cloaked/tool windows filtered, icons via `WM_GETICON`/class icon → BGRA for GPUI, exe name), `window_at` (S6), `OutsideClickWatch` (S4), `MessageWindow`.
+- `PlatformCommand`/`PlatformEvent` enums and the channel pair.
+- Port `GlobalHotkeysTests`, `LowLevelHooksTests`, `WindowTrackerTests`, `ForegroundWatcherTests`, `WindowEnumeratorTests`, `CaptureExclusionTests`.
+- **Exit:** desktop tests green; a hung foreign app never delays hook callbacks (S11-style test).
+
+### M4 — `ruya-session` (2–3 wks)
+A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `SessionStarter`, `SceneResolver`, `CaptureTarget`, `FollowMeController`, `TileStackingController`, `TiledPipeline`:
+- `Session::handle(Command) -> Vec<Event>`. Platform objects sit behind traits (`FrameSourceFactory`, `OutputHost`, `OverlayHost`, `WindowInfo`), with fakes for tests (C#'s `FakeFrameSource` pattern).
+- Rules:
+  - `SwitchTarget` keeps the output window;
+  - state + `beforeCover`;
+  - draw/redact exclusivity;
+  - notices as events;
+  - the Follow me `switching` guard and `ForgetInput` after every switch (S5).
+- Port `SessionTests`, `SessionStarterTests`, `SceneResolverTests`, `FollowMeControllerTests`, `PreviewSessionTests`, `FrameFollowsWindowTests`.
+- **Exit:** session tests green on Linux with fakes, and on Windows with the real platform through `ruya-cli`.
+
+### M5 — App shell: daily-driver alpha (4–5 wks)
+`ruya-app` on gpui-kit:
+- Startup: single instance (mutex `Local\Ruya.App` + signal to the running one), `--demo` (no exclusion, DEMO badge), `--share-region`, settings load, theme sync.
+- Theme: Ruya tokens as a gpui-kit theme, lavender accent, icon set (decision D3 below).
+- **Control panel** (F1–F3), split into components: `SharingHeader`, `StateBar`, `ToolBar`, `ChipRow` (scenes, quick switch, tiled), `PreviewCard`, plus the `?` cheatsheet popup (F4). Panel position memory with monitor fallback (G5).
+- **Popups:** window/screen list with ＋ ticks, "Share selected", "Tile (n)", layout choice (A3–A6); colour picker with SV square, hue bar, hex, presets (D2, S4).
+- **Pickers:** region and window (A1, A2), one window per monitor (S6); the panel hides during a pick and returns after (F9).
+- **Strip** (F5), `Win+Alt+Q` (F6) with `PanelShowGate`, tray + menu (F7, S7), notices (F11), "Sharing" line (A14).
+- `make ui-renders` replacement: gpui `test-support` renders of each surface in both themes (I3).
+- **Exit (alpha):** QA "Control panel", "Look", "Sharing", "States" pass. Ruya can replace the C# build for region/window/screen sharing with Live/Frozen/Covered.
+
+### M6 — Overlays and presenter tools (3–4 wks)
+`ruya-win::overlay` (raw layered windows on the platform thread, S11) and compositor effects:
+- `OverlayWindow` base:
+  - layered with premultiplied D2D drawing (D2D DC render target or DIB + `UpdateLayeredWindow`, dirty rects);
+  - exclusion;
+  - an alpha-1 hit band;
+  - following a window: owner via `GWLP_HWNDPARENT`, z-order by rule 10, DetachInput, match the owner's topmost band, topmost fallback for elevated apps;
+  - occluder holes for tiles.
+- Frame overlay (E1–E7):
+  - colours by state;
+  - dashed outline in draw and redact modes;
+  - drag and resize with snapping;
+  - Shift-drag fits the region to a window;
+  - keyboard nudge (keys come from the LL hook while the frame is focused).
+- Ink overlay and pen cursor (D1, D3–D5), with the Alt menu suppressed while drawing (AltMenuMask).
+- Compositor (S12 paths): ink, cursor highlight and ripples (D6), spotlight (D7), zoom with smooth follow (D8), redaction blur (D9, D2D Gaussian blur in the same pass), fit to window (D10), per tile (D11).
+- **Exit:** QA "Annotation and cursor", "Redact", "Spotlight and zoom", "Frame". Overlay desktop tests ported from C#, plus the S11 checks as permanent tests.
+
+### M7 — Settings window (1–2 wks)
+A normal gpui-kit window (S8):
+- Sidebar sections: General, Shortcuts, Drawing, Spotlight & Zoom, Covered, Frame colours, Scenes (G1).
+- The hotkey field captures chords from key events (with the Win modifier) and is validated with `HotkeyChord::is_usable_global`. Save stays disabled while anything is invalid (G2).
+- File picker: `IFileOpenDialog` via the `windows` crate.
+- Changes apply live to the session.
+- **Exit:** G1–G5; intent of `SettingsWindowTests` ported as gpui `test-support` tests.
+
+### M8 — Advanced sharing (3–4 wks)
+- Features:
+  - share screen (A4);
+  - ⧉ switching (A5);
+  - quick switch (A6);
+  - Follow app ⚓ (A10);
+  - Follow me (A11): the S5 platform code, plus the panel toggle and the modal gate;
+  - scenes and their hotkeys (A12);
+  - tiled grid (A7);
+  - As arranged (A8): stacking, monitor fallback, growth only while Live;
+  - add front app (A9);
+  - target lost (A13).
+- Port `TiledRenderLoop`, `TileCompositor`, `TileTarget` and their tests.
+- **Exit:** QA "Scenes", "Tiled sharing", "Arranged sharing", "Follow me", "Edge cases".
+
+### M9 — Covered backgrounds and polish (1–2 wks)
+- Solid, Gradient + message, Blurred last frame + message, Pause/Aurora/Constellation/Ripples (D2D, animated only while Covered), Image (WIC, letterbox), Video (S12 MediaPlayer frame server, muted, loop). Missing/corrupt file → black + notice (C5). Start as Covered (C4).
+- Preview polish: the preview shows exactly what the audience gets, including zoom, ink and redaction (F3).
+- **Exit:** QA "Covered" items; animation cost is zero when uncovered (no frames rendered).
+
+### M10 — Release (1–2 wks)
+- Version resource, icon, manifest; `make dist` → zips per architecture (I4); optional signing.
+- Full QA checklist:
+  - Windows 11 × Teams/Meet/Zoom;
+  - mixed-DPI rig;
+  - ARM64 device;
+  - side by side with the C# build.
+- No-network check (I5); README, CHANGELOG, AGENTS.md for the Rust repo; remove `spikes/`.
+- **Exit:** the QA checklist passes on x64 and ARM64; Rust Ruya becomes the shipping build.
+
+**Total: about 23–32 weeks.** A daily driver (M0–M5) comes at about 12–15 weeks; M6 and M7 bring it to the feature set most presenters use.
+
+## 5. C# → Rust map (where each file goes)
+
+| C# | Rust |
+|---|---|
+| `Ruya.Core/*` | `ruya-core::{geometry, presentation, input, ink, effects, scenes, settings, theme}` |
+| `Ruya.Windows/Capture/*` | `ruya-win::capture` |
+| `Ruya.Windows/Graphics/*` (GraphicsDevice, Compositor, TileCompositor, placeholders, Letterbox) | `ruya-win::graphics::{gpu, compositor, tiles, placeholder::*}` |
+| `Ruya.Windows/Output/*` (OutputWindow, RenderLoop, TiledRenderLoop, TileTarget, PreviewTapTarget, OffscreenTarget) | `ruya-win::output::*` |
+| `Ruya.Windows/Input/*` | `ruya-win::input::{hotkeys, hooks, alt_menu}` |
+| `Ruya.Windows/Windowing/*` | `ruya-win::windowing::{enumerator, tracker, foreground, win_events, monitors, exclusion, message_window}` |
+| `Ruya.Windows/Dialogs/*` | `ruya-win::shell::dialogs` (`IFileOpenDialog`) |
+| `Ruya.App/Overlays/*` | `ruya-win::overlay::{base, frame, ink, pen_cursor, tiles}` (platform thread) |
+| `Ruya.App/Picking/*` | `ruya-app::pickers::{region, window}` (gpui-kit) |
+| `Ruya.App/Session/*` | `ruya-session::*` |
+| `Ruya.App/Panel/*`, `Controls/*` | `ruya-app::panel::*`, `ruya-app::popups::{window_list, color_picker, cheatsheet}` |
+| `Ruya.App/Settings/*` | `ruya-app::settings` |
+| `Ruya.App/Tray/*` | `ruya-win::shell::tray` + `ruya-app::tray_menu` |
+| `Ruya.App/Theme/*` | `ruya-core::theme` (tokens) + `ruya-app::theme` (gpui-kit theme) |
+| `Ruya.App/App.xaml.cs`, `SingleInstance`, `PanelShowGate`, `PanelToggle` | `ruya-app::{main, single_instance, panel_gate}` |
+
+## 6. Testing
+
+- **Core:** every C# Core test, same names, so parity can be checked by listing them. Runs on Linux in seconds.
+- **GPU (WARP):** compositor, render loop and placeholder tests with readback, headless (`make test-win`).
+- **Desktop (`#[ignore]`, `make test-desktop`, serial):** the spikes' self-tests become permanent tests:
+  - S1 non-activation;
+  - S2 exclusion;
+  - S4 keyboard handoff;
+  - S5 preview and Follow me;
+  - S6 pickers;
+  - S7 tray (simulated lane always; real clicks optional);
+  - S8 theme toggle (needs consent: it changes the user's theme);
+  - S9 audience capture;
+  - S11 overlays.
+  Each keeps its baseline mode (`--activate`, `--no-exclude`, `--no-take`, `--leak`) as a negative test.
+- **UI renders:** gpui `test-support` snapshots of each surface, light and dark.
+- **Acceptance:** `docs/qa-checklist.md` copied over unchanged. Each milestone exit names its sections.
+- **Rule kept from C#:** desktop tests inject real input; never run them while the user is typing.
+
+## 7. Risks (after Phase 0)
+
+| Risk | Likelihood / impact | Mitigation |
+|---|---|---|
+| gpui-kit 1.0.0 / GPUI 0.3.0 churn | High / medium | Exact pins; UI kept thin over `ruya-session`; spikes re-run before every upgrade. |
+| Mixed-DPI placement of gpui-kit windows (untested here) | Medium / medium | Physical pixels everywhere, `SetWindowPos` on the HWND, one window per monitor for full-screen surfaces; M5 exit on a mixed-DPI rig. |
+| Meeting apps and the off-screen output window | Low / high | Same recipe as the shipping C# app; M2 exit is a real Teams test. |
+| Scope (641 tests, 17 specs) | High / high | Parity-first, feature freeze, QA checklist as the contract, M5 daily driver early. |
+| Tray real-click automation flaky (Win11 overflow) | Known / low | Simulated lane in CI; real clicks by hand at M5/M10. |
+| ARM64 untested at runtime | Medium / medium | Borrow or rent an ARM64 device before M10; the build already succeeds. |
+| Debug-build GPU/UI speed | Low / low | Release builds for manual QA (S5/S6 pass in release too). |
+
+## 8. Decisions (taken 2026-12-15)
+
+1. **Icons:** Segoe Fluent Icons (system font), the same look as C#.
+2. **The C# app during the port:** keeps shipping fixes under a feature freeze until M10.
+3. **Spike code:** `spikes/` stays as reference and regression probes until M10, then is deleted.
+4. Docs, spikes and tooling committed before M0.
