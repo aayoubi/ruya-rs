@@ -15,8 +15,9 @@ GPUI_D3D11 := gpui_renderer_d3d11-0.3.0
 SHADERS := shaders/$(GPUI_D3D11)
 CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
+VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release run test test-linux test-win test-desktop check clippy fmt spike shaders fixtures clean
+.PHONY: help build release run test test-linux test-win test-desktop check clippy fmt spike shaders fixtures fixtures-verify parity clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
@@ -29,6 +30,8 @@ help:
 	@echo "make spike S=s1-panel ARGS=--auto   build and run one Phase 0 spike"
 	@echo "make shaders                   recompile GPUI's D3D11 shaders (after a GPUI upgrade)"
 	@echo "make fixtures                  regenerate settings.json fixtures with the C# app ($(CSHARP))"
+	@echo "make fixtures-verify           check that C# reads the settings Rust writes back unchanged"
+	@echo "make parity                    every C# Core test has a Rust test of the same name"
 
 build:
 	$(CARGO) build --target $(TARGET)
@@ -77,6 +80,17 @@ fixtures:
 	mkdir -p $(FIXTURES)
 	dotnet.exe run --project "$$(wslpath -w tools/settings-fixtures/settings-fixtures.csproj)" \
 		-p:RuyaCSharp="$$(wslpath -w $(CSHARP))" -- "$$(wslpath -w $(FIXTURES))"
+
+# Every C# Core test has a Rust test of the same name.
+parity:
+	tools/test-parity.py $(CSHARP)/tests/Ruya.Core.Tests crates/ruya-core
+
+# Rust loads and saves every input fixture; the C# app must read each result back unchanged.
+fixtures-verify:
+	mkdir -p $(VERIFY)
+	$(ENV) cargo run -q -p ruya-core --example settings-roundtrip --target $(LINUX) -- $(FIXTURES) $(VERIFY)
+	dotnet.exe run --project "$$(wslpath -w tools/settings-fixtures/settings-fixtures.csproj)" \
+		-p:RuyaCSharp="$$(wslpath -w $(CSHARP))" -- verify "$$(wslpath -w $(VERIFY))"
 
 clean:
 	$(ENV) cargo clean

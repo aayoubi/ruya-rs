@@ -11,4 +11,6 @@ pub mod input;
 pub mod presentation;
 pub mod scenes;
 pub mod settings;
+pub mod shell;
 pub mod theme;
+pub mod window;

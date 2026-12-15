@@ -5,6 +5,9 @@ using Ruya.Core.Geometry;
 using Ruya.Core.Scenes;
 using Ruya.Core.Settings;
 
+// `verify <dir>`: every file there (written by Rust) must load and save back unchanged in C#.
+if (args.Length == 2 && args[0] == "verify") return Verify(args[1]);
+
 var dir = args.Length > 0 ? args[0] : "fixtures";
 Directory.CreateDirectory(dir);
 string P(string name) => Path.Combine(dir, name + ".json");
@@ -78,3 +81,22 @@ Raw("corrupt", """{ "hotkeys": { "zoom": "Ctrl+1" """);
 foreach (var n in new[] { "empty-object", "partial", "nulls", "legacy-hotkeys", "old-defaults", "old-defaults-clash", "old-defaults-v1", "ten-scenes", "corrupt" })
     Loaded(n);
 Console.WriteLine($"fixtures written to {dir}");
+return 0;
+
+static int Verify(string dir)
+{
+    int bad = 0, n = 0;
+    foreach (var file in Directory.GetFiles(dir, "*.json").Order())
+    {
+        // Load and save a copy, then compare with what Rust wrote.
+        var copy = Path.Combine(Path.GetTempPath(), "ruya-verify-" + Path.GetFileName(file));
+        File.Copy(file, copy, overwrite: true);
+        var store = new SettingsStore(copy);
+        store.Save(store.Load());
+        bool same = File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(file));
+        n++;
+        if (!same) { bad++; Console.WriteLine($"DIFF {Path.GetFileName(file)}: C# does not read it back unchanged"); }
+    }
+    Console.WriteLine(bad == 0 ? $"OK: C# reads all {n} Rust-written files back unchanged" : $"{bad} of {n} differ");
+    return bad == 0 && n > 0 ? 0 : 1;
+}
