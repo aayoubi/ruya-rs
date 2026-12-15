@@ -11,15 +11,16 @@ use ruya_core::scenes::WindowCandidate;
 use ruya_core::settings::PlaceholderSettings;
 use ruya_core::window::WindowId;
 use ruya_win::capture::{FrameSource, WgcFrameSource, item_for_monitor, item_for_window};
-use ruya_win::graphics::{Compositor, Gpu};
-use ruya_win::output::{OutputWindow, PreviewSink, PreviewTap, RenderLoop, RenderTarget, RenderedSink};
+use ruya_win::graphics::{Compositor, Gpu, TileCompositor};
+use ruya_win::output::{OutputWindow, PreviewSink, PreviewTap, RenderLoop, RenderTarget, RenderedSink, TileTarget, TiledRenderLoop};
 use ruya_win::windowing::enumerator::{self, hwnd};
 use ruya_win::windowing::monitors;
 use ruya_win::windowing::tracker::{TrackerEvent, WindowTracker, WindowVisibility};
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsIconic, IsWindow, SW_SHOWNOACTIVATE, ShowWindow};
 
 use crate::backend::{
-    Backend, CaptureSource, Crop, CursorSource, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink, WindowWatch,
+    Backend, CaptureSource, Crop, CursorSource, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink, TiledFxSource, Tiler,
+    WindowWatch, ZRanks,
 };
 use crate::target::Monitor;
 
@@ -99,6 +100,8 @@ impl Drop for WinOutput {
 /// Fields drop in order: the render loop stops before its source.
 pub struct WinPipeline {
     render: RenderLoop,
+    /// A tile's own target (the tiler reads it); `None` when drawing into the output window.
+    tile: Option<Arc<TileTarget>>,
     compositor: Arc<Compositor>,
     source: Option<Arc<WgcFrameSource>>,
     gpu: Arc<Gpu>,
@@ -153,6 +156,42 @@ impl Pipeline for WinPipeline {
     }
 }
 
+/// Fields drop in order: the loop stops reading the tiles before the compositor goes.
+pub struct WinTiler {
+    render: TiledRenderLoop,
+    compositor: Arc<TileCompositor>,
+    gpu: Arc<Gpu>,
+}
+
+impl Tiler<WinPipeline> for WinTiler {
+    fn show(&mut self, tiles: &[&WinPipeline]) {
+        self.render.set_tiles(tiles.iter().filter_map(|p| p.tile.clone()).collect());
+    }
+
+    fn set_state(&mut self, state: PresentationState) {
+        self.render.set_state(state);
+    }
+
+    fn request_redraw(&self) {
+        self.render.request_redraw();
+    }
+
+    fn redraw_handle(&self) -> Redraw {
+        self.render.redraw_handle()
+    }
+
+    fn set_placeholder(&mut self, p: &PlaceholderSettings) {
+        // The tiles report a placeholder that fails to load; the tiler doesn't repeat it.
+        let (mut placeholder, _) = ruya_win::graphics::placeholders::create(&self.gpu, p);
+        placeholder.set_frame_ready(self.render.redraw_handle());
+        self.compositor.set_placeholder(placeholder);
+        let (mut background, _) = ruya_win::graphics::placeholders::create_background(&self.gpu, p);
+        background.set_frame_ready(self.render.redraw_handle());
+        self.compositor.set_background(background);
+        self.render.request_redraw();
+    }
+}
+
 impl Drop for WinPipeline {
     fn drop(&mut self) {
         if let Some(s) = &self.source {
@@ -178,10 +217,28 @@ impl WindowWatch for WinWatch {
     }
 }
 
+impl WinBackend {
+    fn pipeline(
+        &self,
+        compositor: Arc<Compositor>,
+        target: Arc<dyn RenderTarget>,
+        overlays: OverlaySource,
+        state: PresentationState,
+        retained: Option<SizeI>,
+        tile: Option<Arc<TileTarget>>,
+    ) -> Result<WinPipeline, String> {
+        let render = RenderLoop::new(self.gpu.clone(), compositor.clone(), target, overlays, retained).map_err(err)?;
+        render.set_state(state); // before the source delivers its first frame
+        render.on_rendered(self.rendered.clone());
+        Ok(WinPipeline { render, tile, compositor, source: None, gpu: self.gpu.clone(), capture_cursor: self.capture_cursor })
+    }
+}
+
 impl Backend for WinBackend {
     type Output = WinOutput;
     type Pipeline = WinPipeline;
     type Watch = WinWatch;
+    type Tiler = WinTiler;
 
     fn monitors(&self) -> Vec<Monitor> {
         monitors::monitors().into_iter().map(|m| Monitor { handle: m.handle, bounds: m.bounds, work_area: m.work_area }).collect()
@@ -226,6 +283,10 @@ impl Backend for WinBackend {
         })
     }
 
+    fn z_ranks(&self) -> ZRanks {
+        Arc::new(enumerator::z_order_ranks)
+    }
+
     fn create_output(&self, size: SizeI, at: PointI, closed: SignalSink) -> Result<WinOutput, String> {
         tracing::debug!("create_output: window");
         let window = Arc::new(OutputWindow::new(self.gpu.clone(), size, Some(at)).map_err(err)?);
@@ -236,15 +297,39 @@ impl Backend for WinBackend {
         Ok(WinOutput { preview, window })
     }
 
-    fn create_pipeline(&self, output: &WinOutput, overlays: OverlaySource, state: PresentationState) -> Result<WinPipeline, String> {
-        tracing::debug!("create_pipeline: compositor");
+    fn create_pipeline(
+        &self,
+        output: &WinOutput,
+        overlays: OverlaySource,
+        state: PresentationState,
+        adopt: Option<&WinPipeline>,
+    ) -> Result<WinPipeline, String> {
         let compositor = Arc::new(Compositor::new(self.gpu.clone()).map_err(err)?);
-        tracing::debug!("create_pipeline: render loop");
-        let render = RenderLoop::new(self.gpu.clone(), compositor.clone(), output.preview.clone() as Arc<dyn RenderTarget>, overlays, None)
-            .map_err(err)?;
-        render.set_state(state); // before the source delivers its first frame
-        render.on_rendered(self.rendered.clone());
-        Ok(WinPipeline { render, compositor, source: None, gpu: self.gpu.clone(), capture_cursor: self.capture_cursor })
+        let retained = match adopt {
+            Some(a) => compositor.copy_retained_from(&a.compositor).map_err(err)?,
+            None => None,
+        };
+        self.pipeline(compositor, output.preview.clone() as Arc<dyn RenderTarget>, overlays, state, retained, None)
+    }
+
+    fn create_tile_pipeline(&self, size: SizeI, overlays: OverlaySource, state: PresentationState) -> Result<WinPipeline, String> {
+        let compositor = Arc::new(Compositor::new(self.gpu.clone()).map_err(err)?);
+        let target = Arc::new(TileTarget::new(self.gpu.clone(), size).map_err(err)?);
+        self.pipeline(compositor, target.clone() as Arc<dyn RenderTarget>, overlays, state, None, Some(target))
+    }
+
+    fn create_tiler(
+        &self,
+        output: &WinOutput,
+        placeholder: &PlaceholderSettings,
+        fx: TiledFxSource,
+        state: PresentationState,
+    ) -> Result<WinTiler, String> {
+        let compositor = Arc::new(TileCompositor::new(self.gpu.clone()));
+        let render = TiledRenderLoop::new(self.gpu.clone(), compositor.clone(), output.preview.clone() as Arc<dyn RenderTarget>, fx, state);
+        let mut tiler = WinTiler { render, compositor, gpu: self.gpu.clone() };
+        tiler.set_placeholder(placeholder);
+        Ok(tiler)
     }
 
     fn watch(&self, w: WindowId, events: SignalSink) -> WinWatch {

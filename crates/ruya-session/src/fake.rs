@@ -5,14 +5,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ruya_core::geometry::{PointI, RectI, SizeI};
-use ruya_core::presentation::{PresentationState, RenderOverlays};
+use ruya_core::geometry::{PointI, RectI, SizeI, TileLayout};
+use ruya_core::presentation::{PresentationState, RenderOverlays, TiledOverlays};
 use ruya_core::scenes::WindowCandidate;
 use ruya_core::settings::{PlaceholderKind, PlaceholderSettings};
 use ruya_core::window::WindowId;
 
 use crate::backend::{
-    Backend, CaptureSource, Crop, CursorSource, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink, WindowWatch,
+    Backend, CaptureSource, Crop, CursorSource, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink, TiledFxSource, Tiler,
+    WindowWatch, ZRanks,
 };
 use crate::target::Monitor;
 
@@ -28,6 +29,12 @@ pub struct FakeWindow {
 /// What one pipeline was asked to do.
 #[derive(Default)]
 pub struct PipelineRecord {
+    /// Its number, in creation order (from 0).
+    pub id: usize,
+    /// Drawing into its own target (a tile of a tiled share) instead of the output window.
+    pub tile: bool,
+    /// The pipeline whose last live frame it started with.
+    pub adopted_from: Option<usize>,
     /// Every state it was put in, starting with the one it was created in.
     pub states: Vec<PresentationState>,
     pub source: Option<CaptureSource>,
@@ -42,6 +49,34 @@ impl PipelineRecord {
     /// The overlays of the next frame, as the render thread would ask.
     pub fn overlays(&self) -> RenderOverlays {
         self.overlays.as_ref().map_or_else(RenderOverlays::empty, |o| o())
+    }
+}
+
+/// What the tiler was asked to do.
+#[derive(Default)]
+pub struct TilerRecord {
+    /// The pipelines shown, by id, in cell order, each time.
+    pub shown: Vec<Vec<usize>>,
+    pub states: Vec<PresentationState>,
+    pub redraws: usize,
+    pub placeholder: Option<PlaceholderSettings>,
+    pub dropped: bool,
+    fx: Option<TiledFxSource>,
+}
+
+impl TilerRecord {
+    /// The tiles shown now (pipeline ids).
+    pub fn current(&self) -> Vec<usize> {
+        self.shown.last().cloned().unwrap_or_default()
+    }
+
+    /// The tiler's effects for the next picture.
+    pub fn fx(&self) -> TiledOverlays {
+        self.fx.as_ref().map_or_else(TiledOverlays::default, |f| f())
+    }
+
+    pub fn state(&self) -> Option<PresentationState> {
+        self.states.last().copied()
     }
 }
 
@@ -66,6 +101,7 @@ struct State {
     output_sinks: Vec<(WindowId, SignalSink)>,
     outputs: Vec<Arc<Mutex<OutputRecord>>>,
     pipelines: Vec<Arc<Mutex<PipelineRecord>>>,
+    tilers: Vec<Arc<Mutex<TilerRecord>>>,
     brought_to_front: Vec<WindowId>,
     fail_output: Option<String>,
     next_key: u64,
@@ -196,6 +232,26 @@ impl FakeBackend {
         self.state().pipelines.len()
     }
 
+    pub fn pipeline_by_id(&self, id: usize) -> Arc<Mutex<PipelineRecord>> {
+        self.state().pipelines[id].clone()
+    }
+
+    /// The newest tiler's record.
+    pub fn tiler(&self) -> Option<Arc<Mutex<TilerRecord>>> {
+        self.state().tilers.last().cloned()
+    }
+
+    pub fn tilers(&self) -> usize {
+        self.state().tilers.len()
+    }
+
+    /// Brings a window to the front of the z-order (no activation, no record).
+    pub fn raise(&self, w: WindowId) {
+        let mut s = self.state();
+        s.z_order.retain(|x| *x != w);
+        s.z_order.insert(0, w);
+    }
+
     pub fn brought_to_front(&self) -> Vec<WindowId> {
         self.state().brought_to_front.clone()
     }
@@ -207,6 +263,15 @@ impl FakeBackend {
 
     pub fn live_watches(&self) -> usize {
         self.state().watches.len()
+    }
+
+    fn new_pipeline(&self, overlays: OverlaySource, state: PresentationState, tile: bool) -> FakePipeline {
+        let mut s = self.state();
+        let id = s.pipelines.len();
+        let record = Arc::new(Mutex::new(PipelineRecord { id, tile, states: vec![state], overlays: Some(overlays), ..Default::default() }));
+        s.pipelines.push(record.clone());
+        drop(s);
+        FakePipeline { backend: self.clone(), record, source_key: None }
     }
 
     fn key(&self) -> u64 {
@@ -306,6 +371,46 @@ impl Pipeline for FakePipeline {
     }
 }
 
+impl FakePipeline {
+    pub fn id(&self) -> usize {
+        lock(&self.record).id
+    }
+}
+
+pub struct FakeTiler {
+    record: Arc<Mutex<TilerRecord>>,
+}
+
+impl Tiler<FakePipeline> for FakeTiler {
+    fn show(&mut self, tiles: &[&FakePipeline]) {
+        let ids = tiles.iter().map(|t| t.id()).collect();
+        lock(&self.record).shown.push(ids);
+    }
+
+    fn set_state(&mut self, state: PresentationState) {
+        lock(&self.record).states.push(state);
+    }
+
+    fn request_redraw(&self) {
+        lock(&self.record).redraws += 1;
+    }
+
+    fn redraw_handle(&self) -> Redraw {
+        let r = self.record.clone();
+        Arc::new(move || lock(&r).redraws += 1)
+    }
+
+    fn set_placeholder(&mut self, placeholder: &PlaceholderSettings) {
+        lock(&self.record).placeholder = Some(placeholder.clone());
+    }
+}
+
+impl Drop for FakeTiler {
+    fn drop(&mut self) {
+        lock(&self.record).dropped = true;
+    }
+}
+
 impl Drop for FakePipeline {
     fn drop(&mut self) {
         if let Some(k) = self.source_key {
@@ -337,6 +442,7 @@ impl Backend for FakeBackend {
     type Output = FakeOutput;
     type Pipeline = FakePipeline;
     type Watch = FakeWatch;
+    type Tiler = FakeTiler;
 
     fn monitors(&self) -> Vec<Monitor> {
         self.state().monitors.clone()
@@ -410,10 +516,49 @@ impl Backend for FakeBackend {
         Ok(FakeOutput { record })
     }
 
-    fn create_pipeline(&self, _output: &FakeOutput, overlays: OverlaySource, state: PresentationState) -> Result<FakePipeline, String> {
-        let record = Arc::new(Mutex::new(PipelineRecord { states: vec![state], overlays: Some(overlays), ..Default::default() }));
-        self.state().pipelines.push(record.clone());
-        Ok(FakePipeline { backend: self.clone(), record, source_key: None })
+    fn z_ranks(&self) -> ZRanks {
+        let me = self.clone();
+        Arc::new(move |ws: &[WindowId]| {
+            let order = me.state().z_order.clone();
+            ws.iter().map(|w| order.iter().position(|x| x == w).map_or(i32::MAX, |i| i as i32)).collect()
+        })
+    }
+
+    fn create_pipeline(
+        &self,
+        _output: &FakeOutput,
+        overlays: OverlaySource,
+        state: PresentationState,
+        adopt: Option<&FakePipeline>,
+    ) -> Result<FakePipeline, String> {
+        let p = self.new_pipeline(overlays, state, false);
+        lock(&p.record).adopted_from = adopt.map(|a| a.id());
+        Ok(p)
+    }
+
+    fn create_tile_pipeline(&self, _size: SizeI, overlays: OverlaySource, state: PresentationState) -> Result<FakePipeline, String> {
+        Ok(self.new_pipeline(overlays, state, true))
+    }
+
+    fn create_tiler(
+        &self,
+        output: &FakeOutput,
+        placeholder: &PlaceholderSettings,
+        fx: TiledFxSource,
+        state: PresentationState,
+    ) -> Result<FakeTiler, String> {
+        {
+            let mut o = lock(&output.record);
+            o.bounds = RectI::new(o.bounds.x, o.bounds.y, TileLayout::CANVAS.width, TileLayout::CANVAS.height);
+        }
+        let record = Arc::new(Mutex::new(TilerRecord {
+            states: vec![state],
+            placeholder: Some(placeholder.clone()),
+            fx: Some(fx),
+            ..Default::default()
+        }));
+        self.state().tilers.push(record.clone());
+        Ok(FakeTiler { record })
     }
 
     fn watch(&self, w: WindowId, events: SignalSink) -> FakeWatch {

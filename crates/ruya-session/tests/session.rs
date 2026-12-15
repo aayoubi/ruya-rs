@@ -319,20 +319,6 @@ fn session_window_frame_dragged_recrops_the_window() {
     assert_eq!(s.target_screen_rect(), Some(RectI::new(300, 340, 320, 200)));
 }
 
-#[test]
-fn session_tiled_target_is_refused_for_now() {
-    let (b, mut s) = desk(AppSettings::default());
-    let a = window(&b, RectI::new(300, 300, 320, 240));
-    let c = window(&b, RectI::new(700, 300, 320, 240));
-    let tiled = ruya_session::TiledTarget::new(vec![
-        ruya_session::WindowTarget::new(a, CropInsets::NONE),
-        ruya_session::WindowTarget::new(c, CropInsets::NONE),
-    ])
-    .unwrap();
-    assert!(s.start(CaptureTarget::Tiled(tiled)).is_err());
-    assert!(!s.is_active());
-}
-
 // ---- SessionOverlayTests ----
 
 fn shared_window(settings: AppSettings, insets: CropInsets) -> (FakeBackend, Session<FakeBackend>) {

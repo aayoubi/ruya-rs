@@ -5,21 +5,22 @@
 //! owner through the waker that there is something to process. What changed is reported as
 //! [`SessionEvent`]s, collected until [`Session::take_events`].
 //!
-//! Tiled shares (2–4 windows side by side) arrive with M8: starting one is refused for now.
+//! A single share has one tile drawing into the output window. A tiled share (2–4 windows) has a
+//! tile per window, each drawing into its own target, and a tiler scaling them into the output.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
 use ruya_core::effects::{Redactions, WindowRedactions, ZoomFollower};
-use ruya_core::geometry::{CropInsets, OutputPlacement, PointI, RectI, RegionMath, Vec2};
+use ruya_core::geometry::{CropInsets, OutputPlacement, PointI, RectI, RegionMath, TileLayout, Vec2};
 use ruya_core::ink::{InkHistory, InkModel, InkPen, InkTool, RippleModel};
 use ruya_core::presentation::{PresentationState, RenderOverlays, StateToggle};
 use ruya_core::settings::AppSettings;
 use ruya_core::window::WindowId;
 
-use crate::backend::{Backend, CaptureSource, Crop, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink};
-use crate::target::{CaptureTarget, Monitor, RegionTarget};
-use crate::tile::{SessionShared, Tile, TileShared, closed_notice, initial_size, ink_style};
+use crate::backend::{Backend, CaptureSource, Crop, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink, TiledFxSource, Tiler};
+use crate::target::{CaptureTarget, Monitor, RegionTarget, TiledTarget, WindowTarget};
+use crate::tile::{SessionShared, Tile, TileShared, closed_notice, effective_state, initial_size, ink_style};
 
 /// What changed, in order.
 #[derive(Clone, PartialEq, Debug)]
@@ -54,8 +55,6 @@ pub struct SessionView {
     pub shared: WindowId,
 }
 
-pub const TILED_LATER: &str = "Sharing several windows side by side is not available yet.";
-
 const MINIMIZED_NOTICE: &str = "The shared window is minimized; the audience sees the last frame until you restore it.";
 const OVERLAP_NOTICE: &str =
     "The output window overlaps the shared region. Move it to another monitor, or behind another window, to avoid a mirror effect.";
@@ -77,7 +76,12 @@ pub struct Session<B: Backend> {
     shared: Arc<SessionShared>,
     output: Option<B::Output>,
     output_gen: u64,
-    tile: Option<Tile<B>>,
+    /// The shared targets: one for a single share, 2–4 while tiled (in cell order).
+    tiles: Vec<Tile<B>>,
+    /// Scales the tiles into the output while tiled.
+    tiler: Option<B::Tiler>,
+    /// What a tiled share shares, with each window's current crop.
+    tiled_target: Option<CaptureTarget>,
     /// Stand-ins while idle, so the per-target members always answer.
     idle: Arc<TileShared>,
     window_redactions: Arc<WindowRedactions>,
@@ -99,7 +103,7 @@ pub struct Session<B: Backend> {
 impl<B: Backend> Session<B> {
     pub fn new(backend: B, settings: AppSettings) -> Self {
         let settings = Arc::new(settings);
-        let shared = Arc::new(SessionShared::new(settings.clone(), backend.cursor()));
+        let shared = Arc::new(SessionShared::new(settings.clone(), backend.cursor(), backend.z_ranks()));
         let idle = Arc::new(TileShared::new(shared.clone(), Arc::new(Redactions::new())));
         idle.zoom.set_target_level(settings.zoom.level);
         let mut history = InkHistory::new();
@@ -110,7 +114,9 @@ impl<B: Backend> Session<B> {
             shared,
             output: None,
             output_gen: 0,
-            tile: None,
+            tiles: Vec::new(),
+            tiler: None,
+            tiled_target: None,
             idle,
             window_redactions: Arc::new(WindowRedactions::new()),
             history,
@@ -164,20 +170,47 @@ impl<B: Backend> Session<B> {
     // ---- what is shared ----
 
     pub fn is_active(&self) -> bool {
-        self.tile.is_some()
+        !self.tiles.is_empty()
     }
 
+    /// True while 2–4 windows are shared side by side.
     pub fn is_tiled(&self) -> bool {
-        false
+        self.tiler.is_some()
     }
 
+    fn primary(&self) -> Option<&Tile<B>> {
+        self.tiles.first()
+    }
+
+    /// What is shared: the single target, or the tiled one with each window's current crop.
     pub fn target(&self) -> Option<&CaptureTarget> {
-        self.tile.as_ref().map(|t| &t.target)
+        if self.tiler.is_some() { self.tiled_target.as_ref() } else { self.primary().map(|t| &t.target) }
     }
 
-    /// The shared area on screen (the region, or the cropped part of the window).
+    /// The shared area on screen (the region, or the cropped part of the window; the first tile's
+    /// while tiled).
     pub fn target_screen_rect(&self) -> Option<RectI> {
-        self.tile.as_ref().and_then(|t| t.shared.rect())
+        self.primary().and_then(|t| t.shared.rect())
+    }
+
+    /// Each tile's window, area on screen and whether it was closed, in cell order.
+    pub fn tile_rects(&self) -> Vec<(Option<WindowId>, Option<RectI>, bool)> {
+        self.tiles.iter().map(|t| (t.target.hwnd(), t.shared.rect(), t.shared.closed())).collect()
+    }
+
+    /// The tile under a point on screen (the front one where tiled windows overlap).
+    pub fn tile_at(&self, p: PointI) -> Option<usize> {
+        self.shared.tile_at(p).map(|(i, _)| i)
+    }
+
+    /// A tile's ink (strokes drawn over its window).
+    pub fn tile_ink(&self, i: usize) -> Option<&Arc<InkModel>> {
+        self.tiles.get(i).map(|t| &t.shared.ink)
+    }
+
+    /// A tile's redaction boxes.
+    pub fn tile_redactions(&self, i: usize) -> Option<&Arc<Redactions>> {
+        self.tiles.get(i).map(|t| &t.shared.redactions)
     }
 
     pub fn view(&self) -> SessionView {
@@ -185,7 +218,7 @@ impl<B: Backend> Session<B> {
             active: self.is_active(),
             state: self.state,
             tiled: self.is_tiled(),
-            shared: self.target().and_then(CaptureTarget::hwnd).unwrap_or(WindowId::NONE),
+            shared: if self.is_tiled() { WindowId::NONE } else { self.target().and_then(CaptureTarget::hwnd).unwrap_or(WindowId::NONE) },
         }
     }
 
@@ -216,7 +249,7 @@ impl<B: Backend> Session<B> {
     }
 
     fn current(&self) -> &Arc<TileShared> {
-        self.tile.as_ref().map_or(&self.idle, |t| &t.shared)
+        self.primary().map_or(&self.idle, |t| &t.shared)
     }
 
     pub fn ink(&self) -> &Arc<InkModel> {
@@ -238,7 +271,7 @@ impl<B: Backend> Session<B> {
 
     /// The zoomed part of the shared area on screen; `None` when not zoomed.
     pub fn zoom_screen_rect(&self) -> Option<RectI> {
-        self.tile.as_ref().and_then(|t| t.shared.zoom_rect())
+        self.primary().and_then(|t| t.shared.zoom_rect())
     }
 
     // ---- start, switch, stop ----
@@ -246,35 +279,56 @@ impl<B: Backend> Session<B> {
     /// Starts sharing `target`, stopping any share first. On failure the session is left idle.
     pub fn start(&mut self, target: CaptureTarget) -> Result<(), String> {
         self.stop();
-        if matches!(target, CaptureTarget::Tiled(_)) {
-            return Err(TILED_LATER.into());
-        }
         let size = initial_size(&self.backend, &target);
         let bounds: Vec<RectI> = self.backend.monitors().iter().map(|m| m.bounds).collect();
         let (tag, closed) = self.sink();
         let output = self.backend.create_output(size, OutputPlacement::offscreen(&bounds), closed)?; // parked from the first frame
         output.set_preview_enabled(self.preview_enabled);
-        let tile = self.build_tile(&output, target)?; // the output closes with it on failure
-        self.output = Some(output);
-        self.output_gen = tag;
-        self.tile = Some(tile);
-        self.keep_history();
         let s = self.start_state();
-        self.set_state(s); // the loop already started in this state: no live frame slips out first
+        match target {
+            CaptureTarget::Tiled(t) => {
+                // The tiles draw into their own targets; the output closes with them on failure.
+                let (tiles, _) = self.build_tiles(t.windows(), Vec::new(), s).map_err(|(e, _)| e)?;
+                let tiler = self.create_tiler(&output, s)?;
+                self.tiler = Some(tiler);
+                self.output = Some(output);
+                self.output_gen = tag;
+                self.use_tiles(tiles);
+                self.show_tiles();
+            }
+            target => {
+                let tile = self.new_tile(|b, o, st| b.create_pipeline(&output, o, st, None), target, s, false)?;
+                self.output = Some(output);
+                self.output_gen = tag;
+                self.use_tiles(vec![tile]);
+            }
+        }
+        self.set_state(s); // the loops already started in this state: no live frame slips out first
         self.emit(SessionEvent::TilesChanged);
         self.emit(SessionEvent::Started);
         Ok(())
     }
 
-    fn build_tile(&mut self, output: &B::Output, target: CaptureTarget) -> Result<Tile<B>, String> {
+    /// A started tile for `target`. `restore`: give it the boxes stored for its window first, so
+    /// a hidden area never shows.
+    fn new_tile(
+        &mut self,
+        pipeline: impl FnOnce(&B, OverlaySource, PresentationState) -> Result<B::Pipeline, String>,
+        target: CaptureTarget,
+        state: PresentationState,
+        restore: bool,
+    ) -> Result<Tile<B>, String> {
         let shared = Arc::new(TileShared::new(self.shared.clone(), Arc::new(Redactions::new())));
         shared.zoom.set_enabled(self.zoom_on);
         shared.zoom.set_target_level(self.settings.zoom.level);
+        if restore && let Some(w) = target.hwnd() {
+            self.window_redactions.restore(w, &shared.redactions);
+        }
         let overlays: OverlaySource = {
             let s = shared.clone();
             Arc::new(move || s.build_overlays())
         };
-        let mut pipeline = self.backend.create_pipeline(output, overlays, self.start_state())?;
+        let mut pipeline = pipeline(&self.backend, overlays, state)?;
         if let Some(n) = pipeline.set_placeholder(&self.settings.placeholder) {
             self.emit(SessionEvent::Notice(n));
         }
@@ -284,6 +338,97 @@ impl<B: Backend> Session<B> {
         self.retarget(&mut tile, &target)?;
         self.hook_redactions(&tile);
         Ok(tile)
+    }
+
+    fn create_tiler(&self, output: &B::Output, state: PresentationState) -> Result<B::Tiler, String> {
+        let fx: TiledFxSource = {
+            let s = self.shared.clone();
+            Arc::new(move || s.tiled_fx())
+        };
+        self.backend.create_tiler(output, &self.settings.placeholder, fx, state)
+    }
+
+    /// The tiles for a tiled set, in its order (C#: `BuildTiles`): tiles in `keep` showing one of
+    /// its windows stay as they are (loop, retained frame, ink); the other windows get new tiles
+    /// drawing into their own targets. Returns the tiles and what is left of `keep`. On failure
+    /// the new ones are dropped and `keep` comes back whole.
+    #[allow(clippy::type_complexity)]
+    fn build_tiles(
+        &mut self,
+        windows: &[WindowTarget],
+        keep: Vec<Tile<B>>,
+        state: PresentationState,
+    ) -> Result<(Vec<Tile<B>>, Vec<Tile<B>>), (String, Vec<Tile<B>>)> {
+        let mut keep: Vec<Option<Tile<B>>> = keep.into_iter().map(Some).collect();
+        let kept = |keep: &[Option<Tile<B>>], w: WindowId| keep.iter().flatten().any(|t| t.target.hwnd() == Some(w));
+        let mut created: Vec<Tile<B>> = Vec::new();
+        for w in windows.iter().filter(|w| !kept(&keep, w.hwnd)) {
+            let target = CaptureTarget::Window(*w);
+            let size = initial_size(&self.backend, &target);
+            match self.new_tile(|b, o, st| b.create_tile_pipeline(size, o, st), target, state, true) {
+                Ok(t) => created.push(t),
+                Err(e) => {
+                    for t in created {
+                        self.dispose_tile(t);
+                    }
+                    return Err((e, keep.into_iter().flatten().collect()));
+                }
+            }
+        }
+        let mut tiles = Vec::with_capacity(windows.len());
+        for w in windows {
+            let from_keep = keep.iter_mut().find(|t| t.as_ref().is_some_and(|t| t.target.hwnd() == Some(w.hwnd))).and_then(Option::take);
+            let mut tile = match from_keep {
+                Some(t) => t,
+                None => {
+                    let i = created.iter().position(|t| t.target.hwnd() == Some(w.hwnd)).expect("created above");
+                    created.remove(i)
+                }
+            };
+            self.crop_tile(&mut tile, w.insets); // a kept window may come with another crop
+            tiles.push(tile);
+        }
+        Ok((tiles, keep.into_iter().flatten().collect()))
+    }
+
+    /// Makes these the session's tiles; while tiled, gives each its cell.
+    fn use_tiles(&mut self, tiles: Vec<Tile<B>>) {
+        let cells = (self.tiler.is_some() && tiles.len() >= 2).then(|| TileLayout::cells(tiles.len(), TileLayout::CANVAS, TileLayout::GAP));
+        for (i, t) in tiles.iter().enumerate() {
+            t.shared.set_cell(cells.as_ref().map(|c| c[i]));
+        }
+        self.tiles = tiles;
+        let shared: Vec<Arc<TileShared>> = self.tiles.iter().map(|t| t.shared.clone()).collect();
+        self.shared.set_tiles(&shared);
+        self.keep_history(); // a tile that left takes its steps with it
+        self.refresh_tiled_target();
+    }
+
+    fn show_tiles(&mut self) {
+        if let Some(tiler) = &mut self.tiler {
+            let pipelines: Vec<&B::Pipeline> = self.tiles.iter().map(|t| &t.pipeline).collect();
+            tiler.show(&pipelines);
+        }
+    }
+
+    fn refresh_tiled_target(&mut self) {
+        self.tiled_target = if self.tiler.is_some() && self.tiles.len() >= 2 {
+            let windows = self.tiles.iter().filter_map(|t| match t.target {
+                CaptureTarget::Window(w) => Some(w),
+                _ => None,
+            });
+            TiledTarget::new(windows.collect()).ok().map(CaptureTarget::Tiled)
+        } else {
+            None
+        };
+    }
+
+    /// Remembers a tile's boxes under its window and drops it (never one the tiler still reads).
+    fn dispose_tile(&mut self, tile: Tile<B>) {
+        if let Some(w) = tile.target.hwnd() {
+            self.window_redactions.remember(w, &tile.shared.redactions);
+        }
+        drop(tile);
     }
 
     /// Redraws when the boxes change, and remembers a window's boxes for the session.
@@ -318,7 +463,7 @@ impl<B: Backend> Session<B> {
                 let (tag, closed) = self.sink();
                 tile.pipeline.attach(CaptureSource::Window(w.hwnd), Crop::Insets(w.insets), closed).map(|()| tag)
             }
-            CaptureTarget::Tiled(_) => Err(TILED_LATER.to_string()),
+            CaptureTarget::Tiled(_) => Err("A tile shows one window.".to_string()),
         };
         match attached {
             Ok(tag) => {
@@ -336,20 +481,33 @@ impl<B: Backend> Session<B> {
             CaptureTarget::Window(w) => tile.window_screen_rect(&self.backend, w.hwnd, w.insets),
             CaptureTarget::Tiled(_) => unreachable!(),
         };
+        tile.shared.set_hwnd(target.hwnd());
         tile.shared.set_rect(Some(rect));
         self.emit(SessionEvent::TargetScreenRectChanged(rect));
         Ok(())
     }
 
     /// Shares something else while keeping the output window, which the meeting app is sharing.
-    /// The state is kept; ink is cleared; redactions stay. Starts a session when idle. On failure
-    /// the current share keeps running.
+    /// The state is kept; ink is cleared (except in tiled windows that stay tiled); redactions
+    /// stay. Starts a session when idle. On failure the current share keeps running.
     pub fn switch_target(&mut self, target: CaptureTarget) -> Result<(), String> {
-        let Some(mut tile) = self.tile.take() else { return self.start(target) };
-        if matches!(target, CaptureTarget::Tiled(_)) {
-            self.tile = Some(tile);
-            return Err(TILED_LATER.into());
+        if !self.is_active() {
+            return self.start(target);
         }
+        match (self.tiler.is_some(), target) {
+            (false, CaptureTarget::Tiled(t)) => self.single_to_tiled(&t)?,
+            (true, CaptureTarget::Tiled(t)) => self.reflow(&t)?,
+            (true, target) => self.tiled_to_single(target)?,
+            (false, target) => self.switch_single(target)?,
+        }
+        self.update_overlap();
+        self.history.reset(); // the ink was cleared for the new target: nothing to take back
+        self.emit(SessionEvent::TargetSwitched);
+        Ok(())
+    }
+
+    fn switch_single(&mut self, target: CaptureTarget) -> Result<(), String> {
+        let mut tile = self.tiles.remove(0);
         // A window coming back gets its stored boxes too, before its first frame.
         if let CaptureTarget::Window(w) = &target {
             self.window_redactions.merge(w.hwnd, &tile.shared.redactions);
@@ -362,25 +520,135 @@ impl<B: Backend> Session<B> {
             tile.shared.ink.clear();
             self.emit(SessionEvent::TargetVisibleChanged(true)); // the old target may have been minimised or closed
         }
-        self.tile = Some(tile);
-        switched?;
-        self.update_overlap();
-        self.history.reset(); // the ink was cleared for the new target: nothing to take back
-        self.emit(SessionEvent::TargetSwitched);
+        self.use_tiles(vec![tile]);
+        switched
+    }
+
+    /// A single share becomes tiled: every window gets a new tile; the tiler takes over the output.
+    fn single_to_tiled(&mut self, t: &TiledTarget) -> Result<(), String> {
+        let old = self.tiles.remove(0);
+        if let Some(w) = old.target.hwnd() {
+            self.window_redactions.remember(w, &old.shared.redactions); // its window's new tile takes its boxes
+        }
+        let tiles = match self.build_tiles(t.windows(), Vec::new(), self.state) {
+            Ok((tiles, _)) => tiles,
+            Err((e, _)) => {
+                self.use_tiles(vec![old]);
+                return Err(e);
+            }
+        };
+        self.dispose_tile(old); // its loop stops drawing into the output
+        let output = self.output.as_ref().expect("an active session has an output");
+        let tiler = match self.create_tiler(output, self.state) {
+            Ok(t) => t,
+            Err(e) => {
+                for t in tiles {
+                    self.dispose_tile(t);
+                }
+                self.stop();
+                return Err(e);
+            }
+        };
+        self.tiler = Some(tiler);
+        if self.output_shown
+            && let Some(o) = &self.output
+        {
+            // It grows to the canvas: keep it on its screen.
+            let work: Vec<RectI> = self.backend.monitors().iter().map(|m| m.work_area).collect();
+            let b = o.screen_bounds();
+            let grown = RectI::new(b.x, b.y, TileLayout::CANVAS.width, TileLayout::CANVAS.height);
+            o.move_to(OutputPlacement::keep_on_screen(grown, &work), false);
+        }
+        self.use_tiles(tiles);
+        self.show_tiles();
+        self.set_state(self.state);
+        self.emit(SessionEvent::TilesChanged);
         Ok(())
     }
 
-    pub fn stop(&mut self) {
-        if self.tile.is_none() && self.output.is_none() {
-            return;
+    /// A tiled share gains or loses windows: kept windows keep their tiles, the cells reflow.
+    fn reflow(&mut self, t: &TiledTarget) -> Result<(), String> {
+        let before = std::mem::take(&mut self.tiles);
+        let (tiles, dropped) = match self.build_tiles(t.windows(), before, self.state) {
+            Ok(r) => r,
+            Err((e, before)) => {
+                self.use_tiles(before);
+                return Err(e);
+            }
+        };
+        self.use_tiles(tiles);
+        self.show_tiles(); // the dropped tiles are no longer read once this returns
+        for d in dropped {
+            self.dispose_tile(d);
         }
-        let had_tile = self.tile.is_some();
-        if let Some(t) = self.tile.take() {
+        self.set_state(self.state);
+        self.emit(SessionEvent::TilesChanged);
+        Ok(())
+    }
+
+    /// A tiled share becomes a single share (window or region): one tile draws into the output again.
+    fn tiled_to_single(&mut self, target: CaptureTarget) -> Result<(), String> {
+        let before = std::mem::take(&mut self.tiles);
+        self.tiler = None; // nothing else draws into the output now
+        for t in &before {
             if let Some(w) = t.target.hwnd() {
                 self.window_redactions.remember(w, &t.shared.redactions);
             }
-            drop(t); // its loop stops before the output window goes
         }
+        // The same window keeps what its tile showed live: Frozen stays on that frame.
+        let adopt = target.hwnd().and_then(|h| before.iter().position(|t| t.target.hwnd() == Some(h)));
+        let output = self.output.take().expect("an active session has an output");
+        let state = self.state;
+        let made = {
+            let adopt = adopt.map(|i| &before[i].pipeline);
+            self.new_tile(|b, o, st| b.create_pipeline(&output, o, st, adopt), target, state, true)
+        };
+        let result = match made {
+            Ok(tile) => {
+                for t in before {
+                    self.dispose_tile(t);
+                }
+                self.use_tiles(vec![tile]);
+                Ok(())
+            }
+            Err(e) => {
+                // Back to the tiled picture.
+                match self.create_tiler(&output, state) {
+                    Ok(tiler) => {
+                        self.tiler = Some(tiler);
+                        self.use_tiles(before);
+                        self.show_tiles();
+                    }
+                    Err(_) => {
+                        for t in before {
+                            self.dispose_tile(t);
+                        }
+                    }
+                }
+                Err(e)
+            }
+        };
+        self.output = Some(output);
+        if self.tiles.is_empty() {
+            self.stop();
+            return result;
+        }
+        self.set_state(state);
+        self.emit(SessionEvent::TilesChanged);
+        result
+    }
+
+    pub fn stop(&mut self) {
+        if self.tiles.is_empty() && self.output.is_none() {
+            return;
+        }
+        let had_tiles = !self.tiles.is_empty();
+        self.tiler = None; // it stops reading the tiles first
+        for t in std::mem::take(&mut self.tiles) {
+            self.dispose_tile(t); // its loop stops before the output window goes
+        }
+        self.shared.set_tiles(&[]);
+        self.tiled_target = None;
         self.keep_history();
         self.output = None;
         self.overlaps = false;
@@ -396,7 +664,7 @@ impl<B: Backend> Session<B> {
         self.set_effects(false, false, false, false);
         self.idle.redactions.clear();
         self.window_redactions.clear();
-        if had_tile {
+        if had_tiles {
             self.emit(SessionEvent::TilesChanged);
         }
         self.emit(SessionEvent::Stopped);
@@ -420,21 +688,22 @@ impl<B: Backend> Session<B> {
             }
             return;
         }
-        let Some(tile) = &self.tile else { return };
+        let Some(idx) = self.tiles.iter().position(|t| t.source_gen == i.tag || (t.watch_gen == i.tag && t.watch.is_some())) else {
+            return;
+        };
+        let tile = &self.tiles[idx];
         let (source, watch) = (tile.source_gen == i.tag, tile.watch_gen == i.tag && tile.watch.is_some());
         let target = tile.target.clone();
         match (i.signal, &target) {
-            (Signal::SourceClosed, CaptureTarget::Window(_)) if source => self.on_target_closed(),
+            (Signal::SourceClosed, CaptureTarget::Window(_)) if source => self.on_target_closed(idx),
             (Signal::SourceClosed, CaptureTarget::Region(_)) if source => {
                 self.set_state(PresentationState::Covered);
                 self.emit(SessionEvent::Notice("The shared monitor was disconnected.".into()));
             }
-            (Signal::WindowDestroyed, _) if watch => self.on_target_closed(),
+            (Signal::WindowDestroyed, _) if watch => self.on_target_closed(idx),
             (Signal::WindowBounds(b), CaptureTarget::Window(w)) if watch => {
                 let rect = w.insets.resolve(b.size()).map_or(b, |r| r.offset(b.top_left()));
-                if let Some(t) = &self.tile {
-                    t.shared.set_rect(Some(rect));
-                }
+                self.tiles[idx].shared.set_rect(Some(rect));
                 self.emit(SessionEvent::TargetScreenRectChanged(rect));
                 self.update_overlap();
             }
@@ -448,9 +717,12 @@ impl<B: Backend> Session<B> {
         }
     }
 
-    /// A single share goes Covered when its window closes (the capture and the watch both say so: once).
-    fn on_target_closed(&mut self) {
-        let Some(tile) = &self.tile else { return };
+    /// A shared window closed (the capture and the watch both say so: handled once). A single
+    /// share goes Covered; a closed tiled window covers only its own tile.
+    fn on_target_closed(&mut self, idx: usize) {
+        let tiled = self.is_tiled();
+        let state = self.state;
+        let Some(tile) = self.tiles.get_mut(idx) else { return };
         let Some(w) = tile.target.hwnd() else { return };
         if tile.shared.closed() {
             return;
@@ -458,8 +730,15 @@ impl<B: Backend> Session<B> {
         tile.shared.set_closed(true);
         let title = self.backend.title_of(w);
         let title = if title.is_empty() { tile.title.clone() } else { title };
-        self.set_state(PresentationState::Covered);
-        self.emit(SessionEvent::Notice(closed_notice(&title, false)));
+        if tiled {
+            tile.pipeline.set_state(effective_state(state, true, true)); // the others keep playing
+            if let Some(t) = &self.tiler {
+                t.request_redraw();
+            }
+        } else {
+            self.set_state(PresentationState::Covered);
+        }
+        self.emit(SessionEvent::Notice(closed_notice(&title, tiled)));
         self.emit(SessionEvent::TargetVisibleChanged(false));
     }
 
@@ -481,8 +760,12 @@ impl<B: Backend> Session<B> {
         }
         self.state = s;
         self.shared.set_state(s);
-        if let Some(t) = &mut self.tile {
-            t.pipeline.set_state(s);
+        let tiled = self.tiler.is_some();
+        for t in &mut self.tiles {
+            t.pipeline.set_state(effective_state(s, t.shared.closed(), tiled));
+        }
+        if let Some(t) = &mut self.tiler {
+            t.set_state(s);
         }
         if changed {
             self.emit(SessionEvent::StateChanged(s));
@@ -543,25 +826,30 @@ impl<B: Backend> Session<B> {
         }
         self.zoom_on = zoom;
         self.idle.zoom.set_enabled(zoom);
-        if let Some(t) = &self.tile {
+        for t in &self.tiles {
             t.shared.zoom.set_enabled(zoom);
         }
         self.shared.set_spotlight(spotlight);
         self.draw_on = draw;
         self.redact_on = redact;
-        if let Some(t) = &self.tile {
+        self.redraw_all();
+        self.emit(SessionEvent::EffectsChanged);
+    }
+
+    fn redraw_all(&self) {
+        for t in &self.tiles {
             t.request_redraw();
         }
-        self.emit(SessionEvent::EffectsChanged);
+        if let Some(t) = &self.tiler {
+            t.request_redraw();
+        }
     }
 
     // ---- ink ----
 
     fn keep_history(&mut self) {
-        let mut models = vec![self.idle.ink.clone()];
-        if let Some(t) = &self.tile {
-            models.insert(0, t.shared.ink.clone());
-        }
+        let mut models: Vec<Arc<InkModel>> = self.tiles.iter().map(|t| t.shared.ink.clone()).collect();
+        models.push(self.idle.ink.clone());
         self.history.keep(&models);
     }
 
@@ -596,13 +884,16 @@ impl<B: Backend> Session<B> {
         let level = self.settings.zoom.level;
         self.idle.zoom.set_target_level(level);
         let mut notice = None;
-        if let Some(t) = &mut self.tile {
+        for t in &mut self.tiles {
             t.shared.zoom.set_target_level(level);
             if placeholder_changed {
-                notice = t.pipeline.set_placeholder(&self.settings.placeholder);
+                notice = notice.or(t.pipeline.set_placeholder(&self.settings.placeholder));
             }
-            t.request_redraw();
         }
+        if placeholder_changed && let Some(t) = &mut self.tiler {
+            t.set_placeholder(&self.settings.placeholder);
+        }
+        self.redraw_all();
         if let Some(n) = notice {
             self.emit(SessionEvent::Notice(n));
         }
@@ -610,21 +901,23 @@ impl<B: Backend> Session<B> {
 
     /// Screen (physical px) → output space, or `None` outside the shared area.
     pub fn screen_to_output(&self, p: PointI) -> Option<Vec2> {
-        self.tile.as_ref().and_then(|t| t.shared.screen_to_output(p))
+        self.shared.tile_at(p).and_then(|(_, t)| t.screen_to_output(p))
     }
 
     /// A click anywhere on screen; inside the shared area it becomes a ripple.
     pub fn add_click(&self, p: PointI) {
-        let Some(t) = &self.tile else { return };
-        if let Some(at) = t.shared.screen_to_output(p) {
-            t.shared.ripples.add(at, t.shared.now());
-            t.request_redraw();
+        let Some((i, shared)) = self.shared.tile_at(p) else { return };
+        if let Some(at) = shared.screen_to_output(p) {
+            shared.ripples.add(at, shared.now());
+            if let Some(t) = self.tiles.get(i) {
+                t.request_redraw();
+            }
         }
     }
 
     /// The overlays for the next frame (what the render thread asks for).
     pub fn build_overlays(&self) -> RenderOverlays {
-        self.tile.as_ref().map_or_else(RenderOverlays::empty, |t| t.shared.build_overlays())
+        self.primary().map_or_else(RenderOverlays::empty, |t| t.shared.build_overlays())
     }
 
     /// The panel wants its audience preview. Turning it on asks for one fresh render: on a still
@@ -635,8 +928,8 @@ impl<B: Backend> Session<B> {
         if let Some(o) = &self.output {
             o.set_preview_enabled(on);
         }
-        if turned_on && let Some(t) = &self.tile {
-            t.request_redraw();
+        if turned_on {
+            self.redraw_all();
         }
     }
 
@@ -649,7 +942,15 @@ impl<B: Backend> Session<B> {
     /// The presenter moved or resized the frame. A region stays on one monitor (the capture
     /// switches monitors if needed); a window is re-cropped.
     pub fn update_target_screen_rect(&mut self, requested: RectI) {
-        let Some(mut tile) = self.tile.take() else { return };
+        self.update_tile_screen_rect(0, requested);
+    }
+
+    /// The presenter moved or resized tile `i`'s frame (a window tile is re-cropped).
+    pub fn update_tile_screen_rect(&mut self, i: usize, requested: RectI) {
+        if i >= self.tiles.len() {
+            return;
+        }
+        let mut tile = self.tiles.remove(i);
         match tile.target.clone() {
             CaptureTarget::Region(t) => {
                 let monitors = self.backend.monitors();
@@ -669,36 +970,33 @@ impl<B: Backend> Session<B> {
                     self.emit(SessionEvent::TargetScreenRectChanged(region));
                 }
             }
-            CaptureTarget::Window(w) => {
+            CaptureTarget::Window(_) => {
                 if let Some(watch) = &tile.watch {
                     use crate::backend::WindowWatch;
                     let b = watch.bounds();
                     let local = requested.offset(PointI::new(-b.x, -b.y)).intersect(&RectI::new(0, 0, b.width, b.height));
                     if local.width >= RegionMath::MIN_SIZE && local.height >= RegionMath::MIN_SIZE {
-                        self.tile = Some(tile);
-                        self.set_crop(w.hwnd, CropInsets::from_rect(b.size(), local));
-                        self.update_overlap();
-                        return;
+                        self.crop_tile(&mut tile, CropInsets::from_rect(b.size(), local));
                     }
                 }
             }
             CaptureTarget::Tiled(_) => {}
         }
-        self.tile = Some(tile);
+        self.tiles.insert(i, tile);
+        self.refresh_tiled_target();
         self.update_overlap();
     }
 
-    fn set_crop(&mut self, hwnd: WindowId, insets: CropInsets) {
-        let Some(mut tile) = self.tile.take() else { return };
+    /// Re-crops a window tile.
+    fn crop_tile(&mut self, tile: &mut Tile<B>, insets: CropInsets) {
+        let Some(hwnd) = tile.target.hwnd() else { return };
         if tile.target == CaptureTarget::window(hwnd, insets) {
-            self.tile = Some(tile);
             return;
         }
         tile.pipeline.set_crop(Crop::Insets(insets));
         tile.target = CaptureTarget::window(hwnd, insets);
         let rect = tile.window_screen_rect(&self.backend, hwnd, insets);
         tile.shared.set_rect(Some(rect));
-        self.tile = Some(tile);
         self.emit(SessionEvent::TargetScreenRectChanged(rect));
     }
 

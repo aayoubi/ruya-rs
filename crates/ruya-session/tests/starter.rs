@@ -6,7 +6,7 @@ use ruya_core::scenes::{QuickSwitch, Scene, SceneKind, SwitchItem};
 use ruya_core::settings::AppSettings;
 use ruya_core::window::WindowId;
 use ruya_session::fake::{FakeBackend, PRIMARY};
-use ruya_session::{CaptureTarget, Session, scene_resolver, starter};
+use ruya_session::{CaptureTarget, Session, TiledTarget, WindowTarget, scene_resolver, starter};
 
 const GONE: WindowId = WindowId(0x7FFF0001);
 
@@ -184,4 +184,67 @@ fn resolve_missing_window_explains_why() {
     let scene = Scene::for_window("Gone", "nope-not-running.exe", "X", "t", CropInsets::NONE);
     let error = scene_resolver::resolve(&b, &scene).unwrap_err();
     assert!(error.contains("Gone"), "{error}");
+}
+
+// ---- tiled (M8) ----
+
+#[test]
+fn try_tile_two_starts_tiled() {
+    let (b, mut s) = desk();
+    let a = b.add_window(RectI::new(300, 300, 320, 240), "A");
+    let c = b.add_window(RectI::new(700, 300, 320, 240), "C");
+    let mut n = Vec::new();
+    assert!(starter::try_tile(&mut s, &mut QuickSwitch::new(), &[a, c], &mut |m| n.push(m)));
+    let want = TiledTarget::new(vec![WindowTarget::new(a, CropInsets::NONE), WindowTarget::new(c, CropInsets::NONE)]).unwrap();
+    assert_eq!(s.target(), Some(&CaptureTarget::Tiled(want)));
+    assert_eq!(2, s.tile_rects().len());
+    assert!(n.is_empty(), "{n:?}");
+}
+
+#[test]
+fn try_tile_none_alive_while_tiled_goes_covered() {
+    let (b, mut s) = desk();
+    let a = b.add_window(RectI::new(300, 300, 320, 240), "A");
+    let c = b.add_window(RectI::new(700, 300, 320, 240), "C");
+    assert!(starter::try_tile(&mut s, &mut QuickSwitch::new(), &[a, c], &mut |_| {}));
+    b.close_window(a);
+    b.close_window(c);
+    let mut n = Vec::new();
+    assert!(!starter::try_tile(&mut s, &mut QuickSwitch::new(), &[a, c], &mut |m| n.push(m)));
+    assert_eq!(PresentationState::Covered, s.state(), "nothing left to show: the audience gets the cover");
+    assert!(s.is_active(), "the meeting app keeps its window");
+    assert_eq!(vec!["Those windows have closed.".to_string()], n);
+}
+
+#[test]
+fn try_switch_to_from_tiled_remembers_each_crop() {
+    let (b, mut s) = desk();
+    let a = b.add_window(RectI::new(300, 300, 320, 240), "A");
+    let c = b.add_window(RectI::new(700, 300, 320, 240), "C");
+    let mut q = QuickSwitch::new();
+    q.toggle(SwitchItem::Window(a));
+    q.toggle(SwitchItem::Window(c));
+    assert!(starter::try_tile(&mut s, &mut q, &[a, c], &mut |_| {}));
+    s.update_tile_screen_rect(0, RectI::new(300, 340, 320, 200)); // the presenter trims 40 px off A's top
+    let outputs = b.outputs().len();
+    let item = q.items()[1];
+    assert!(starter::try_switch_to(&mut s, &mut q, item, &mut |_| {})); // C's chip: leaves tiling
+    assert_eq!(s.target(), Some(&CaptureTarget::window(c, CropInsets::NONE)));
+    assert_eq!(CropInsets::new(0, 40, 0, 0), q.crop_for(a));
+    assert_eq!(outputs, b.outputs().len(), "the same output window");
+}
+
+#[test]
+fn try_tile_restores_remembered_crops() {
+    let (b, mut s) = desk();
+    let a = b.add_window(RectI::new(300, 300, 320, 240), "A");
+    let c = b.add_window(RectI::new(700, 300, 320, 240), "C");
+    let mut q = QuickSwitch::new();
+    q.toggle(SwitchItem::Window(a));
+    s.start(CaptureTarget::window(a, CropInsets::NONE)).unwrap();
+    s.update_target_screen_rect(RectI::new(300, 340, 320, 200)); // A cropped while shared alone
+    assert!(starter::try_tile(&mut s, &mut q, &[a, c], &mut |_| {}));
+    let want = TiledTarget::new(vec![WindowTarget::new(a, CropInsets::new(0, 40, 0, 0)), WindowTarget::new(c, CropInsets::NONE)]).unwrap();
+    assert_eq!(s.target(), Some(&CaptureTarget::Tiled(want)));
+    assert_eq!(1, b.outputs().len());
 }

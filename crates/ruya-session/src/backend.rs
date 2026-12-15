@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use ruya_core::geometry::{CropInsets, PointI, RectI, SizeI};
-use ruya_core::presentation::{PresentationState, RenderOverlays};
+use ruya_core::presentation::{PresentationState, RenderOverlays, TiledOverlays};
 use ruya_core::scenes::WindowCandidate;
 use ruya_core::settings::PlaceholderSettings;
 use ruya_core::window::WindowId;
@@ -35,6 +35,10 @@ pub type OverlaySource = Arc<dyn Fn() -> RenderOverlays + Send + Sync>;
 /// The pointer on screen (physical px), from any thread.
 pub type CursorSource = Arc<dyn Fn() -> Option<PointI> + Send + Sync>;
 pub type Redraw = Arc<dyn Fn() + Send + Sync>;
+/// The tiler's audience-only effects, asked for before each tiled picture (any thread).
+pub type TiledFxSource = Arc<dyn Fn() -> TiledOverlays + Send + Sync>;
+/// Z-order ranks of windows (0: frontmost), from any thread.
+pub type ZRanks = Arc<dyn Fn(&[WindowId]) -> Vec<i32> + Send + Sync>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CaptureSource {
@@ -74,6 +78,19 @@ pub trait Pipeline {
     fn set_placeholder(&mut self, placeholder: &PlaceholderSettings) -> Option<String>;
 }
 
+/// The tiled share's picture: the tiles' pipelines draw into their own targets, the tiler scales
+/// them into the output window (C#: `TiledPipeline`). Dropping it stops; nothing draws into the
+/// output, and no tile is read, once it is dropped.
+pub trait Tiler<P> {
+    /// Shows these tiles, in cell order. Tiles shown before are no longer read once this returns.
+    fn show(&mut self, tiles: &[&P]);
+    fn set_state(&mut self, state: PresentationState);
+    fn request_redraw(&self);
+    fn redraw_handle(&self) -> Redraw;
+    /// The placeholder setting changed (Covered, empty cells, the arranged background).
+    fn set_placeholder(&mut self, placeholder: &PlaceholderSettings);
+}
+
 /// Follows one window; dropping it stops.
 pub trait WindowWatch {
     /// The window's frame now (physical px).
@@ -84,6 +101,7 @@ pub trait Backend {
     type Output: OutputHost;
     type Pipeline: Pipeline;
     type Watch: WindowWatch;
+    type Tiler: Tiler<Self::Pipeline>;
 
     fn monitors(&self) -> Vec<Monitor>;
     fn is_window(&self, w: WindowId) -> bool;
@@ -98,8 +116,27 @@ pub trait Backend {
     /// Un-minimises a window without activating it.
     fn restore_without_activating(&self, w: WindowId);
     fn cursor(&self) -> CursorSource;
+    fn z_ranks(&self) -> ZRanks;
 
     fn create_output(&self, size: SizeI, at: PointI, closed: SignalSink) -> Result<Self::Output, String>;
-    fn create_pipeline(&self, output: &Self::Output, overlays: OverlaySource, state: PresentationState) -> Result<Self::Pipeline, String>;
+    /// A pipeline drawing into the output window. `adopt`: a pipeline whose last live frame it
+    /// starts with (a window leaving tiling keeps what its tile showed, so Frozen stays on it).
+    fn create_pipeline(
+        &self,
+        output: &Self::Output,
+        overlays: OverlaySource,
+        state: PresentationState,
+        adopt: Option<&Self::Pipeline>,
+    ) -> Result<Self::Pipeline, String>;
+    /// A pipeline drawing into its own target, for a tiler to read.
+    fn create_tile_pipeline(&self, size: SizeI, overlays: OverlaySource, state: PresentationState) -> Result<Self::Pipeline, String>;
+    /// Draws tiles into the output window, starting in `state` (the output grows to the canvas).
+    fn create_tiler(
+        &self,
+        output: &Self::Output,
+        placeholder: &PlaceholderSettings,
+        fx: TiledFxSource,
+        state: PresentationState,
+    ) -> Result<Self::Tiler, String>;
     fn watch(&self, w: WindowId, events: SignalSink) -> Self::Watch;
 }

@@ -2,16 +2,18 @@
 //! [`TileShared`]; the rest is UI-thread state of the [`Tile`].
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use ruya_core::effects::{Redactions, ZoomFollower};
-use ruya_core::geometry::{CropInsets, PointI, RectI, SizeI, Vec2};
+use ruya_core::geometry::{CropInsets, PointI, RectI, SizeI, TileLayout, Vec2};
 use ruya_core::ink::{InkModel, RippleModel};
-use ruya_core::presentation::{InkStyle, PresentationState, RenderOverlays, SpotlightFx};
+use ruya_core::presentation::{InkStyle, PresentationState, RenderOverlays, SpotlightFx, TiledOverlays};
 use ruya_core::settings::AppSettings;
 
-use crate::backend::{Backend, CursorSource, Pipeline, WindowWatch};
+use ruya_core::window::WindowId;
+
+use crate::backend::{Backend, CursorSource, Pipeline, WindowWatch, ZRanks};
 use crate::colors;
 use crate::target::CaptureTarget;
 
@@ -25,11 +27,79 @@ pub(crate) struct SessionShared {
     spotlight: AtomicBool,
     settings: Mutex<Arc<AppSettings>>,
     pub(crate) cursor: CursorSource,
+    z_ranks: ZRanks,
+    /// The session's tiles, in cell order (weak: each tile holds this).
+    tiles: Mutex<Vec<Weak<TileShared>>>,
+    arranged: AtomicBool,
 }
 
 impl SessionShared {
-    pub(crate) fn new(settings: Arc<AppSettings>, cursor: CursorSource) -> Self {
-        Self { state: AtomicU8::new(0), spotlight: AtomicBool::new(false), settings: Mutex::new(settings), cursor }
+    pub(crate) fn new(settings: Arc<AppSettings>, cursor: CursorSource, z_ranks: ZRanks) -> Self {
+        Self {
+            state: AtomicU8::new(0),
+            spotlight: AtomicBool::new(false),
+            settings: Mutex::new(settings),
+            cursor,
+            z_ranks,
+            tiles: Mutex::new(Vec::new()),
+            arranged: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn set_tiles(&self, tiles: &[Arc<TileShared>]) {
+        *lock(&self.tiles) = tiles.iter().map(Arc::downgrade).collect();
+    }
+
+    pub(crate) fn tiles(&self) -> Vec<Arc<TileShared>> {
+        lock(&self.tiles).iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// As arranged: zoom and spotlight belong to the whole picture (the tiler), not to a tile.
+    pub(crate) fn arranged(&self) -> bool {
+        self.arranged.load(Ordering::SeqCst)
+    }
+
+    #[allow(dead_code)] // As arranged (M8 part 3)
+    pub(crate) fn set_arranged(&self, on: bool) {
+        self.arranged.store(on, Ordering::SeqCst);
+    }
+
+    /// The tile under a point on screen (C#: `TileAt`): the front one where tiled windows overlap,
+    /// never a closed one. A single share's tile when its area holds the point. Any thread.
+    pub(crate) fn tile_at(&self, p: PointI) -> Option<(usize, Arc<TileShared>)> {
+        let tiles = self.tiles();
+        if tiles.len() == 1 {
+            return tiles[0].rect().filter(|r| r.contains(p)).map(|_| (0, tiles[0].clone()));
+        }
+        let hits: Vec<(usize, RectI)> = tiles
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.closed())
+            .filter_map(|(i, t)| t.rect().filter(|r| r.contains(p)).map(|r| (i, r)))
+            .collect();
+        let pick = match hits.len() {
+            0 => return None,
+            1 => hits[0].0,
+            _ => {
+                let windows: Vec<WindowId> = hits.iter().map(|(i, _)| tiles[*i].hwnd().unwrap_or(WindowId::NONE)).collect();
+                let ranks = (self.z_ranks)(&windows);
+                let rects: Vec<RectI> = hits.iter().map(|(_, r)| *r).collect();
+                hits[TileLayout::pick(&rects, &ranks, p)?].0
+            }
+        };
+        Some((pick, tiles[pick].clone()))
+    }
+
+    /// The tiler's effects for the next grid picture (C#: `TiledFx`): the tile under the pointer
+    /// is spotlit, the others dimmed. Tiler thread.
+    pub(crate) fn tiled_fx(&self) -> TiledOverlays {
+        let settings = self.settings();
+        let spot = if self.state() == PresentationState::Live && self.spotlight() {
+            (self.cursor)().and_then(|c| self.tile_at(c)).map(|(i, _)| i)
+        } else {
+            None
+        };
+        TiledOverlays { spotlight_tile: spot, dim: settings.spotlight.dim, ..Default::default() }
     }
 
     pub(crate) fn state(&self) -> PresentationState {
@@ -77,6 +147,9 @@ pub(crate) struct TileShared {
     pub(crate) redactions: Arc<Redactions>,
     pub(crate) zoom: Arc<ZoomFollower>,
     rect: Mutex<Option<RectI>>,
+    /// Its cell in a tiled picture; `None` for a single share (so `Some` means tiled).
+    cell: Mutex<Option<RectI>>,
+    hwnd: Mutex<Option<WindowId>>,
     zoom_rect: Mutex<Option<RectI>>,
     last_tick: Mutex<Option<Instant>>,
     closed: AtomicBool,
@@ -92,6 +165,8 @@ impl TileShared {
             redactions,
             zoom: Arc::new(ZoomFollower::new()),
             rect: Mutex::new(None),
+            cell: Mutex::new(None),
+            hwnd: Mutex::new(None),
             zoom_rect: Mutex::new(None),
             last_tick: Mutex::new(None),
             closed: AtomicBool::new(false),
@@ -106,6 +181,23 @@ impl TileShared {
 
     pub(crate) fn set_rect(&self, r: Option<RectI>) {
         *lock(&self.rect) = r;
+    }
+
+    pub(crate) fn cell(&self) -> Option<RectI> {
+        *lock(&self.cell)
+    }
+
+    pub(crate) fn set_cell(&self, c: Option<RectI>) {
+        *lock(&self.cell) = c;
+    }
+
+    /// The shared window (`None` for a region).
+    pub(crate) fn hwnd(&self) -> Option<WindowId> {
+        *lock(&self.hwnd)
+    }
+
+    pub(crate) fn set_hwnd(&self, w: Option<WindowId>) {
+        *lock(&self.hwnd) = w;
     }
 
     pub(crate) fn zoom_rect(&self) -> Option<RectI> {
@@ -130,14 +222,23 @@ impl TileShared {
         r.contains(p).then(|| Vec2::new((p.x - r.x) as f32, (p.y - r.y) as f32))
     }
 
-    /// The overlays for the next frame (render thread). A single share: the state is the session's.
+    /// The overlays for the next frame (render thread; C#: `ShareTile.BuildOverlays`).
     pub(crate) fn build_overlays(&self) -> RenderOverlays {
-        let state = self.session.state();
+        let cell = self.cell();
+        let tiled = cell.is_some();
+        let state = effective_state(self.session.state(), self.closed(), tiled); // a closed tile is Covered: no ink, no cursor
         let settings = self.session.settings();
         let live = state == PresentationState::Live;
         let covered = state == PresentationState::Covered;
         let spotlight_on = self.session.spotlight();
-        let pointer = if covered { None } else { (self.session.cursor)().and_then(|c| self.screen_to_output(c)) };
+        // Only the tile under the pointer (the front one where tiled windows overlap) shows it.
+        let pointer = if covered {
+            None
+        } else {
+            (self.session.cursor)()
+                .filter(|&c| self.session.tile_at(c).is_some_and(|(_, t)| std::ptr::eq(Arc::as_ptr(&t), self)))
+                .and_then(|c| self.screen_to_output(c))
+        };
         let now = Instant::now();
         let dt = {
             let mut last = lock(&self.last_tick);
@@ -146,14 +247,18 @@ impl TileShared {
             dt
         };
         let area = self.rect();
+        // Tiled: only the tile under the pointer zooms; the others ease back out.
+        let focused = !tiled || pointer.is_some();
+        let arranged = self.session.arranged();
         let view = match area {
-            Some(a) if !covered => self.zoom.tick(dt, pointer, a.size(), true),
+            Some(a) if !covered && !arranged => self.zoom.tick(dt, pointer, a.size(), focused),
             _ => None,
         };
         *lock(&self.zoom_rect) = match (view, area) {
             (Some(v), Some(r)) => Some(RectI::new(r.x + v.x as i32, r.y + v.y as i32, v.width.round() as i32, v.height.round() as i32)),
             _ => None,
         };
+        let fx_scale = fx_scale_for(area.map_or(SizeI::default(), |a| a.size()), cell);
         let spot = settings.spotlight;
         RenderOverlays {
             ink: self.ink.snapshot().into(),
@@ -164,13 +269,24 @@ impl TileShared {
             style: ink_style(&settings),
             zoom: view,
             spotlight: match pointer {
-                Some(p) if live && spotlight_on => Some(SpotlightFx { center: p, radius: spot.radius, dim: spot.dim }),
+                Some(p) if live && spotlight_on && !arranged => {
+                    Some(SpotlightFx { center: p, radius: spot.radius * fx_scale, dim: spot.dim })
+                }
                 _ => None,
             },
-            animating: (!covered && self.zoom.animating()) || (live && spotlight_on),
+            animating: !arranged && ((!covered && self.zoom.animating()) || (live && spotlight_on)),
             redactions: self.redactions.snapshot(),
-            fx_scale: 1.0,
+            fx_scale,
         }
+    }
+}
+
+/// How much cursor effects grow so they look the same size once the tile is scaled into its cell;
+/// 1 for a single share.
+pub(crate) fn fx_scale_for(crop: SizeI, cell: Option<RectI>) -> f32 {
+    match cell {
+        Some(c) if !crop.is_empty() && !c.size().is_empty() => TileLayout::fx_scale(crop, c),
+        _ => 1.0,
     }
 }
 
@@ -222,7 +338,6 @@ pub(crate) fn closed_notice(title: &str, tiled: bool) -> String {
 }
 
 /// The state a tile renders in: the session's, except that a closed tiled window shows the placeholder.
-#[allow(dead_code)] // tiled shares (M8)
 pub(crate) fn effective_state(session: PresentationState, closed: bool, tiled: bool) -> PresentationState {
     if closed && tiled { PresentationState::Covered } else { session }
 }
@@ -236,6 +351,18 @@ mod tests {
         assert_eq!(effective_state(PresentationState::Live, true, true), PresentationState::Covered);
         assert_eq!(effective_state(PresentationState::Frozen, true, false), PresentationState::Frozen);
         assert_eq!(effective_state(PresentationState::Live, false, true), PresentationState::Live);
+    }
+
+    #[test]
+    fn fx_scale_is_one_for_a_single_share_or_an_empty_crop() {
+        assert_eq!(1.0, fx_scale_for(SizeI::new(800, 600), None));
+        assert_eq!(1.0, fx_scale_for(SizeI::default(), Some(RectI::new(0, 0, 956, 1080))));
+    }
+
+    #[test]
+    fn fx_scale_follows_the_tile_layout_in_a_cell() {
+        let cell = RectI::new(0, 0, 956, 1080);
+        assert_eq!(TileLayout::fx_scale(SizeI::new(1912, 2160), cell), fx_scale_for(SizeI::new(1912, 2160), Some(cell)));
     }
 
     #[test]
