@@ -10,7 +10,7 @@ use ruya_core::ink::{InkPalette, InkTool};
 use ruya_core::input::{DrawKeys, HotkeyChord};
 use ruya_core::presentation::{PresentationState, StateToggle};
 use ruya_core::scenes::{NowSharing, QuickSwitch, SceneList, SwitchItem, TileButton, TilePicks, TileSet, app_name};
-use ruya_core::settings::{AppSettings, SettingsStore};
+use ruya_core::settings::{AppSettings, SettingsStore, TileLayoutMode};
 use ruya_core::window::WindowId;
 use ruya_session::win::WinBackend;
 use ruya_session::{Backend, CaptureTarget, FollowMeController, Session, SessionEvent, scene_resolver, starter};
@@ -188,9 +188,10 @@ impl Ruya {
             loop {
                 cx.background_executor().timer(Duration::from_millis(250)).await;
                 cx.update(|cx| {
-                    e.update(cx, |r, _| {
+                    e.update(cx, |r, cx| {
                         if r.session.is_tiled() {
-                            r.sync_frame();
+                            r.session.refresh_stacking();
+                            r.pump(cx); // the picture's notices and the overlays' holes
                         }
                     })
                 });
@@ -224,7 +225,10 @@ impl Ruya {
                 let monitors: Vec<RectI> = b.monitors().iter().map(|m| m.bounds).collect();
                 Some(NowSharing::for_region(r.region, &monitors))
             }
-            CaptureTarget::Tiled(t) => Some(format!("Tiled · {} windows", t.windows().len())),
+            CaptureTarget::Tiled(t) => {
+                let how = if self.session.is_arranged() { "Arranged" } else { "Tiled" };
+                Some(format!("{how} · {} windows", t.windows().len()))
+            }
         }
     }
 
@@ -638,6 +642,18 @@ impl Ruya {
         }
     }
 
+    /// Grid / As arranged: saves the layout setting; a tiled share follows (the output stays).
+    pub fn set_tile_layout(&mut self, mode: TileLayoutMode, cx: &mut Context<Self>) {
+        if self.settings.tile_layout_mode == mode {
+            return;
+        }
+        self.settings.tile_layout_mode = mode;
+        self.save();
+        self.session.apply_settings(self.settings.clone());
+        self.pump(cx);
+        cx.notify();
+    }
+
     /// The Tiled chip's right-click: forget the set (not while it is what the audience sees).
     pub fn forget_tiles(&mut self, cx: &mut Context<Self>) {
         if !self.session.is_tiled() {
@@ -812,7 +828,10 @@ impl Ruya {
                 {
                     self.notify(e, cx);
                 }
-                self.sync_frame(); // a tiled window brought forward moves the overlays' holes
+                if self.session.is_tiled() {
+                    self.session.refresh_stacking(); // a tiled window brought forward
+                    self.pump(cx);
+                }
             }
             PlatformEvent::OutsideClick(_) => cx.defer(|cx| {
                 crate::list::close(cx);

@@ -10,6 +10,7 @@ use gpui_kit::*;
 use ruya_core::geometry::{PointI, RectI, TileLayout};
 use ruya_core::presentation::PresentationState;
 use ruya_core::scenes::{SwitchItem, TileButton, TilePicks};
+use ruya_core::settings::TileLayoutMode;
 use ruya_session::Backend as _;
 use ruya_win::windowing::probe::ProbeWindows;
 use ruya_win::windowing::{exclusion, info, presenter};
@@ -514,6 +515,30 @@ fn run(demo: bool, input: bool, ui: Ui) {
             wait(|| seen() == Some([0xFF0000AA, 0xFF00AA00]), 3000),
             &format!("the audience sees each window in its cell ({:08X?})", seen()),
         );
+        // As arranged (A8): the windows where they sit, 1:1; the picture is their union on screen.
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_tile_layout(TileLayoutMode::Arranged, cx)));
+        let (arranged, line, canvas) = ui.run(|cx| {
+            let r = ruya(cx).read(cx);
+            (r.session.is_arranged(), r.sharing_line(), r.session.arrangement().map(|a| a.canvas))
+        });
+        check(arranged, &format!("As arranged arranges them ({canvas:?})"));
+        check(line.as_deref() == Some("Arranged · 2 windows"), &format!("the sharing line says so ({line:?})"));
+        let probe = |x: f32| {
+            ui.run(move |cx| {
+                let r = ruya(cx).read(cx);
+                let (f, c) = (r.preview.as_ref()?, r.session.arrangement()?.canvas);
+                Some(f.pixel((x * f.width as f32 / c.width as f32) as u32, f.height / 2))
+            })
+        };
+        // Blue on the left of the picture, green on the right, the placeholder's background between.
+        let gap = |p: Option<u32>| p.is_some_and(|p| p != 0xFF0000AA && p != 0xFF00AA00);
+        check(
+            wait(|| probe(160.0) == Some(0xFF0000AA) && probe(520.0) == Some(0xFF00AA00) && gap(probe(340.0)), 3000),
+            &format!("each window shows where it sits ({:08X?} {:08X?} {:08X?})", probe(160.0), probe(340.0), probe(520.0)),
+        );
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_tile_layout(TileLayoutMode::Grid, cx)));
+        check(!ui.run(|cx| ruya(cx).read(cx).session.is_arranged()), "Grid puts them back in cells");
+        check(wait(|| seen() == Some([0xFF0000AA, 0xFF00AA00]), 3000), "in their cells again");
         let frames = || {
             let raw = ui.run(|cx| {
                 let r = ruya(cx).read(cx);

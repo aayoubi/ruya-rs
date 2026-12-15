@@ -12,10 +12,12 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
 use ruya_core::effects::{Redactions, WindowRedactions, ZoomFollower};
-use ruya_core::geometry::{CropInsets, OutputPlacement, PointI, RectI, RegionMath, TileLayout, TileStacking, Vec2};
+use ruya_core::geometry::{
+    ArrangedLayout, ArrangedRects, Arrangement, CropInsets, OutputPlacement, PointI, RectI, RegionMath, TileLayout, TileStacking, Vec2,
+};
 use ruya_core::ink::{InkHistory, InkModel, InkPen, InkTool, RippleModel};
 use ruya_core::presentation::{PresentationState, RenderOverlays, StateToggle};
-use ruya_core::settings::AppSettings;
+use ruya_core::settings::{AppSettings, TileLayoutMode};
 use ruya_core::window::WindowId;
 
 use crate::backend::{Backend, CaptureSource, Crop, OutputHost, OverlaySource, Pipeline, Redraw, Signal, SignalSink, TiledFxSource, Tiler};
@@ -55,6 +57,7 @@ pub struct SessionView {
     pub shared: WindowId,
 }
 
+pub const ARRANGED_FALLBACK: &str = "As arranged needs all windows on the same monitor";
 const MINIMIZED_NOTICE: &str = "The shared window is minimized; the audience sees the last frame until you restore it.";
 const OVERLAP_NOTICE: &str =
     "The output window overlaps the shared region. Move it to another monitor, or behind another window, to avoid a mirror effect.";
@@ -82,6 +85,15 @@ pub struct Session<B: Backend> {
     tiler: Option<B::Tiler>,
     /// What a tiled share shares, with each window's current crop.
     tiled_target: Option<CaptureTarget>,
+    /// As arranged: each window's last on-screen place, for the whole share (a minimised window
+    /// keeps its place).
+    arranged_rects: ArrangedRects,
+    /// The picture as last computed (`None`: the grid), published to the tiler once Live.
+    arrangement: Option<Arrangement>,
+    /// The windows aren't on one monitor: the grid shows (told once per time it happens).
+    arranged_fallback: bool,
+    /// A layout change waiting for Live (the audience's picture doesn't change outside Live).
+    arrangement_pending: bool,
     /// Stand-ins while idle, so the per-target members always answer.
     idle: Arc<TileShared>,
     window_redactions: Arc<WindowRedactions>,
@@ -117,6 +129,10 @@ impl<B: Backend> Session<B> {
             tiles: Vec::new(),
             tiler: None,
             tiled_target: None,
+            arranged_rects: ArrangedRects::new(),
+            arrangement: None,
+            arranged_fallback: false,
+            arrangement_pending: false,
             idle,
             window_redactions: Arc::new(WindowRedactions::new()),
             history,
@@ -178,6 +194,103 @@ impl<B: Backend> Session<B> {
         self.tiler.is_some()
     }
 
+    /// True while a tiled share shows its windows as arranged on the desktop (the layout setting
+    /// says so and they share a monitor).
+    pub fn is_arranged(&self) -> bool {
+        self.shared.arranged()
+    }
+
+    /// The picture the audience gets while arranged (canvas, where each window sits, which is in front).
+    pub fn arrangement(&self) -> Option<Arrangement> {
+        self.shared.arrangement()
+    }
+
+    /// Recomputes the As arranged picture (C#: `TileStackingController.Refresh`). The session
+    /// calls it when windows move or close; the app also calls it on foreground changes and on a
+    /// timer, for z-order changes nothing reports.
+    pub fn refresh_stacking(&mut self) {
+        let (next, fallback) = match self.compute_arrangement() {
+            Ok(a) => (a, false),
+            Err(()) => (None, true),
+        };
+        if fallback && !self.arranged_fallback {
+            self.emit(SessionEvent::Notice(ARRANGED_FALLBACK.into()));
+        }
+        self.arranged_fallback = fallback;
+        if next != self.arrangement {
+            self.arrangement = next;
+            self.apply_arrangement();
+        }
+    }
+
+    /// The arranged picture, `Ok(None)` for the grid, `Err` when the windows are on different monitors.
+    fn compute_arrangement(&mut self) -> Result<Option<Arrangement>, ()> {
+        if self.tiler.is_none() || self.settings.tile_layout_mode != TileLayoutMode::Arranged {
+            return Ok(None);
+        }
+        let monitors: Vec<RectI> = self.backend.monitors().iter().map(|m| m.bounds).collect();
+        let mut shown = Vec::new();
+        let mut rects = Vec::new();
+        for (i, t) in self.tiles.iter().enumerate() {
+            let (Some(r), Some(w)) = (t.shared.rect(), t.target.hwnd()) else { continue };
+            if t.shared.closed() {
+                continue; // a closed window leaves the picture
+            }
+            if let Some(place) = self.arranged_rects.update(w, r, &monitors) {
+                shown.push(i);
+                rects.push(place);
+            }
+        }
+        if shown.is_empty() {
+            return Ok(None);
+        }
+        let Some(m) = ArrangedLayout::common_monitor(&rects, &monitors) else { return Err(()) };
+        let windows: Vec<WindowId> = self.tiles.iter().map(|t| t.target.hwnd().unwrap_or(WindowId::NONE)).collect();
+        let all = (self.backend.z_ranks())(&windows);
+        let ranks: Vec<i32> = shown.iter().map(|&i| all[i]).collect();
+        let Some(a) = ArrangedLayout::arrange(&rects, &ranks, monitors[m]) else { return Ok(None) };
+        // Back to the session's tile indices; a tile left out gets an empty place and is never drawn.
+        let mut placed = vec![RectI::default(); self.tiles.len()];
+        for (k, &i) in shown.iter().enumerate() {
+            placed[i] = a.placed[k];
+        }
+        Ok(Some(Arrangement { placed, back_to_front: a.back_to_front.iter().map(|&k| shown[k]).collect(), ..a }))
+    }
+
+    /// Publishes the picture to the tiler and gives each tile its place (or its grid cell again).
+    /// While tiled and not Live it waits for Live: like the tiler's held layout, the tiles'
+    /// effects (ink width, zoom) must not change then.
+    fn apply_arrangement(&mut self) {
+        if self.tiler.is_some() && self.state != PresentationState::Live {
+            self.arrangement_pending = true;
+            return;
+        }
+        self.arrangement_pending = false;
+        let was = self.shared.arranged();
+        let a = self.arrangement.clone().filter(|_| self.tiler.is_some());
+        match &a {
+            // The place is 1:1 with the window's crop, so effects drawn in the tile keep their size.
+            Some(a) => {
+                for (t, p) in self.tiles.iter().zip(&a.placed) {
+                    t.shared.set_cell(Some(*p));
+                }
+            }
+            None if self.tiler.is_some() && self.tiles.len() >= 2 => {
+                let cells = TileLayout::cells(self.tiles.len(), TileLayout::CANVAS, TileLayout::GAP);
+                for (t, c) in self.tiles.iter().zip(cells) {
+                    t.shared.set_cell(Some(c));
+                }
+            }
+            None => {}
+        }
+        let now = a.is_some();
+        self.shared.set_arrangement(a);
+        self.redraw_all();
+        if was != now && self.tiler.is_some() {
+            self.emit(SessionEvent::TilesChanged); // the panel's line says Arranged or Tiled
+        }
+    }
+
     fn primary(&self) -> Option<&Tile<B>> {
         self.tiles.first()
     }
@@ -212,7 +325,14 @@ impl<B: Backend> Session<B> {
 
     /// The part of tile `i` the audience sees while zoomed (screen px).
     pub fn tile_zoom_rect(&self, i: usize) -> Option<RectI> {
-        self.tiles.get(i).and_then(|t| t.shared.zoom_rect())
+        let t = self.tiles.get(i)?;
+        if self.shared.arranged() {
+            // The whole picture zooms: each frame outlines its part of the view.
+            let (z, r) = (self.shared.arranged_zoom_rect()?, t.shared.rect()?);
+            let part = z.intersect(&r);
+            return (!part.size().is_empty()).then_some(part);
+        }
+        t.shared.zoom_rect()
     }
 
     /// The tile under a point on screen (the front one where tiled windows overlap).
@@ -414,6 +534,12 @@ impl<B: Backend> Session<B> {
         for (i, t) in tiles.iter().enumerate() {
             t.shared.set_cell(cells.as_ref().map(|c| c[i]));
         }
+        if self.tiler.is_none() {
+            self.arrangement = None;
+            self.arrangement_pending = false;
+            self.arranged_fallback = false;
+            self.shared.set_arrangement(None);
+        }
         self.tiles = tiles;
         let shared: Vec<Arc<TileShared>> = self.tiles.iter().map(|t| t.shared.clone()).collect();
         self.shared.set_tiles(&shared);
@@ -425,6 +551,13 @@ impl<B: Backend> Session<B> {
         if let Some(tiler) = &mut self.tiler {
             let pipelines: Vec<&B::Pipeline> = self.tiles.iter().map(|t| &t.pipeline).collect();
             tiler.show(&pipelines);
+        }
+        // The tile set changed: the picture is indexed by tile, so it is computed again (applied
+        // at once while Live, else at the next Live; the tiler holds the live layout meanwhile).
+        self.arrangement = None;
+        self.refresh_stacking();
+        if self.arrangement.is_none() && self.shared.arranged() {
+            self.apply_arrangement(); // back to the grid for the new set
         }
     }
 
@@ -666,6 +799,11 @@ impl<B: Backend> Session<B> {
         }
         self.shared.set_tiles(&[]);
         self.tiled_target = None;
+        self.arranged_rects = ArrangedRects::new();
+        self.arrangement = None;
+        self.arrangement_pending = false;
+        self.arranged_fallback = false;
+        self.shared.set_arrangement(None);
         self.keep_history();
         self.output = None;
         self.overlaps = false;
@@ -723,6 +861,7 @@ impl<B: Backend> Session<B> {
                 self.tiles[idx].shared.set_rect(Some(rect));
                 self.emit(SessionEvent::TargetScreenRectChanged(rect));
                 self.update_overlap();
+                self.refresh_stacking(); // a window moved, resized or was re-cropped
             }
             (Signal::WindowMinimized(m), _) if watch => {
                 self.emit(SessionEvent::TargetVisibleChanged(!m));
@@ -757,6 +896,7 @@ impl<B: Backend> Session<B> {
         }
         self.emit(SessionEvent::Notice(closed_notice(&title, tiled)));
         self.emit(SessionEvent::TargetVisibleChanged(false));
+        self.refresh_stacking(); // a closed window leaves the arranged picture
     }
 
     // ---- state ----
@@ -783,6 +923,9 @@ impl<B: Backend> Session<B> {
         }
         if let Some(t) = &mut self.tiler {
             t.set_state(s);
+        }
+        if s == PresentationState::Live && self.arrangement_pending {
+            self.apply_arrangement();
         }
         if changed {
             self.emit(SessionEvent::StateChanged(s));
@@ -843,6 +986,7 @@ impl<B: Backend> Session<B> {
         }
         self.zoom_on = zoom;
         self.idle.zoom.set_enabled(zoom);
+        self.shared.arranged_zoom.set_enabled(zoom);
         for t in &self.tiles {
             t.shared.zoom.set_enabled(zoom);
         }
@@ -900,6 +1044,7 @@ impl<B: Backend> Session<B> {
         self.shared.set_settings(self.settings.clone());
         let level = self.settings.zoom.level;
         self.idle.zoom.set_target_level(level);
+        self.shared.arranged_zoom.set_target_level(level);
         let mut notice = None;
         for t in &mut self.tiles {
             t.shared.zoom.set_target_level(level);
@@ -910,6 +1055,10 @@ impl<B: Backend> Session<B> {
         if placeholder_changed && let Some(t) = &mut self.tiler {
             t.set_placeholder(&self.settings.placeholder);
         }
+        if self.settings.tile_layout_mode != TileLayoutMode::Arranged {
+            self.arranged_fallback = false; // switching back on with split windows tells the presenter again
+        }
+        self.refresh_stacking(); // the layout setting may have changed
         self.redraw_all();
         if let Some(n) = notice {
             self.emit(SessionEvent::Notice(n));
@@ -1002,6 +1151,7 @@ impl<B: Backend> Session<B> {
         self.tiles.insert(i, tile);
         self.refresh_tiled_target();
         self.update_overlap();
+        self.refresh_stacking();
     }
 
     /// Re-crops a window tile.

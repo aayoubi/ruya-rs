@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use ruya_core::effects::{Redactions, ZoomFollower};
-use ruya_core::geometry::{CropInsets, PointI, RectI, SizeI, TileLayout, Vec2};
+use ruya_core::geometry::{Arrangement, CropInsets, PointI, RectI, SizeI, TileLayout, Vec2};
 use ruya_core::ink::{InkModel, RippleModel};
 use ruya_core::presentation::{InkStyle, PresentationState, RenderOverlays, SpotlightFx, TiledOverlays};
 use ruya_core::settings::AppSettings;
@@ -30,7 +30,12 @@ pub(crate) struct SessionShared {
     z_ranks: ZRanks,
     /// The session's tiles, in cell order (weak: each tile holds this).
     tiles: Mutex<Vec<Weak<TileShared>>>,
-    arranged: AtomicBool,
+    /// As arranged: the picture the tiler draws (`None`: the grid). Indexed like the tiles.
+    arrangement: Mutex<Option<Arrangement>>,
+    /// As arranged, zoom belongs to the whole picture.
+    pub(crate) arranged_zoom: ZoomFollower,
+    arranged_tick: Mutex<Option<Instant>>,
+    arranged_zoom_rect: Mutex<Option<RectI>>,
 }
 
 impl SessionShared {
@@ -42,7 +47,10 @@ impl SessionShared {
             cursor,
             z_ranks,
             tiles: Mutex::new(Vec::new()),
-            arranged: AtomicBool::new(false),
+            arrangement: Mutex::new(None),
+            arranged_zoom: ZoomFollower::new(),
+            arranged_tick: Mutex::new(None),
+            arranged_zoom_rect: Mutex::new(None),
         }
     }
 
@@ -56,12 +64,58 @@ impl SessionShared {
 
     /// As arranged: zoom and spotlight belong to the whole picture (the tiler), not to a tile.
     pub(crate) fn arranged(&self) -> bool {
-        self.arranged.load(Ordering::SeqCst)
+        lock(&self.arrangement).is_some()
     }
 
-    #[allow(dead_code)] // As arranged (M8 part 3)
-    pub(crate) fn set_arranged(&self, on: bool) {
-        self.arranged.store(on, Ordering::SeqCst);
+    pub(crate) fn arrangement(&self) -> Option<Arrangement> {
+        lock(&self.arrangement).clone()
+    }
+
+    pub(crate) fn set_arrangement(&self, a: Option<Arrangement>) {
+        if a.is_none() {
+            *lock(&self.arranged_zoom_rect) = None;
+        }
+        *lock(&self.arrangement) = a;
+    }
+
+    /// The whole-picture zoom view on screen while arranged.
+    pub(crate) fn arranged_zoom_rect(&self) -> Option<RectI> {
+        *lock(&self.arranged_zoom_rect)
+    }
+
+    /// Whole-picture effects of an arranged share (tiler thread; C#: `ArrangedFx`): spotlight and
+    /// zoom in canvas coordinates.
+    fn arranged_fx(&self, a: Arrangement) -> TiledOverlays {
+        let now = Instant::now();
+        let dt = {
+            let mut last = lock(&self.arranged_tick);
+            let dt = last.map_or(Duration::from_millis(16), |t| now - t);
+            *last = Some(now);
+            dt
+        };
+        let state = self.state();
+        let (live, covered) = (state == PresentationState::Live, state == PresentationState::Covered);
+        let canvas = RectI::new(0, 0, a.canvas.width, a.canvas.height);
+        let pointer = (self.cursor)()
+            .map(|c| PointI::new(c.x - a.origin.x, c.y - a.origin.y))
+            .filter(|p| canvas.contains(*p))
+            .map(|p| Vec2::new(p.x as f32, p.y as f32));
+        let view = if covered { None } else { self.arranged_zoom.tick(dt, pointer, a.canvas, true) };
+        *lock(&self.arranged_zoom_rect) =
+            view.map(|v| RectI::new(a.origin.x + v.x as i32, a.origin.y + v.y as i32, v.width.round() as i32, v.height.round() as i32));
+        let spot = self.settings().spotlight;
+        let spotlight_on = self.spotlight();
+        TiledOverlays {
+            spotlight_tile: None,
+            dim: spot.dim,
+            spotlight: match pointer {
+                Some(at) if live && spotlight_on => Some(SpotlightFx { center: at, radius: spot.radius, dim: spot.dim }),
+                _ => None,
+            },
+            zoom: view,
+            animating: (!covered && self.arranged_zoom.animating()) || (live && spotlight_on),
+            arranged: Some(a),
+        }
     }
 
     /// The tile under a point on screen (C#: `TileAt`): the front one where tiled windows overlap,
@@ -93,6 +147,9 @@ impl SessionShared {
     /// The tiler's effects for the next grid picture (C#: `TiledFx`): the tile under the pointer
     /// is spotlit, the others dimmed. Tiler thread.
     pub(crate) fn tiled_fx(&self) -> TiledOverlays {
+        if let Some(a) = self.arrangement() {
+            return self.arranged_fx(a);
+        }
         let settings = self.settings();
         let spot = if self.state() == PresentationState::Live && self.spotlight() {
             (self.cursor)().and_then(|c| self.tile_at(c)).map(|(i, _)| i)

@@ -11,6 +11,7 @@ use gpui_kit::component::label::Label;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 use ruya_core::scenes::{SwitchItem, TileButton, TilePicks, screen_choices, window_choices};
+use ruya_core::settings::TileLayoutMode;
 use ruya_session::Backend as _;
 use ruya_win::platform::PlatformCommand;
 use ruya_win::windowing::{enumerator, exclusion, presenter};
@@ -24,8 +25,9 @@ use crate::model::{Ruya, ruya};
 const WIDTH: f32 = 360.0;
 const ROW: f32 = 30.0;
 const MAX_ROWS: usize = 14;
-/// The foot (Share selected / Tile), always there so the list doesn't jump while ticking.
-const FOOT: f32 = 36.0;
+/// The foot (Share selected / Tile, then the layout), always there so the list doesn't jump
+/// while ticking.
+const FOOT: f32 = 68.0;
 
 static LIST: AtomicIsize = AtomicIsize::new(0);
 
@@ -142,7 +144,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
     let windows = TilePicks::windows(r.quick.items()).len();
     let tile = TilePicks::button(windows);
     let share_selected = !r.is_sharing() && picks > 0;
-    let mut row = h_flex().h(px(FOOT)).flex_none().gap_2().px_1().pt_1();
+    let mut row = h_flex().flex_none().gap_2().px_1().pt_1();
     if share_selected {
         let m = model.clone();
         row = row.child(
@@ -181,7 +183,36 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
     if !share_selected && tile == TileButton::Hidden {
         row = row.child(Label::new("Tick 2–4 windows to share them side by side").text_xs().text_color(muted).px_1());
     }
-    row
+    // The tiled picture's layout; picking one keeps the list open (it can be flipped while sharing).
+    let mode = r.settings.tile_layout_mode;
+    let layout = h_flex()
+        .h(px(28.))
+        .gap_2()
+        .px_1()
+        .child(Label::new("Layout").text_xs().text_color(muted))
+        .child({
+            let m = model.clone();
+            Button::new("layout-grid")
+                .xsmall()
+                .outline()
+                .flex_1()
+                .label("▦ Grid")
+                .selected(mode == TileLayoutMode::Grid)
+                .tooltip("The windows side by side, in equal cells")
+                .on_click(move |_, _, cx| m.update(cx, |r, cx| r.set_tile_layout(TileLayoutMode::Grid, cx)))
+        })
+        .child({
+            let m = model.clone();
+            Button::new("layout-arranged")
+                .xsmall()
+                .outline()
+                .flex_1()
+                .label("⧉ As arranged")
+                .selected(mode == TileLayoutMode::Arranged)
+                .tooltip("The windows where they sit on your screen, overlaps included; nothing else shows")
+                .on_click(move |_, _, cx| m.update(cx, |r, cx| r.set_tile_layout(TileLayoutMode::Arranged, cx)))
+        });
+    v_flex().flex_none().h(px(FOOT)).child(row.h(px(36.))).child(layout)
 }
 
 pub fn is_open() -> bool {

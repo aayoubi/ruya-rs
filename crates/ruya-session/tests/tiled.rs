@@ -352,3 +352,174 @@ fn a_single_share_has_no_occluders() {
     s.start(CaptureTarget::Window(w(ws[0]))).unwrap();
     assert_eq!(vec![Vec::<RectI>::new()], s.tile_occluders());
 }
+
+// ---- As arranged (C#: TiledSessionTests.Arranged_*) ----
+
+fn arranged_settings() -> AppSettings {
+    AppSettings { tile_layout_mode: ruya_core::settings::TileLayoutMode::Arranged, ..AppSettings::default() }
+}
+
+/// Red at (100,100) 400×300, green at (300,200) 400×300 in front of it.
+fn start_arranged() -> (FakeBackend, Session<FakeBackend>, WindowId, WindowId) {
+    let b = FakeBackend::new();
+    let mut s = Session::new(b.clone(), arranged_settings());
+    let red = b.add_window(RectI::new(100, 100, 400, 300), "Red");
+    let green = b.add_window(RectI::new(300, 200, 400, 300), "Green"); // added last: in front
+    s.start(tiled(&[w(red), w(green)])).unwrap();
+    (b, s, red, green)
+}
+
+fn canvas(s: &Session<FakeBackend>) -> Option<ruya_core::geometry::SizeI> {
+    s.arrangement().map(|a| a.canvas)
+}
+
+#[test]
+fn arranged_two_overlapping_front_drawn_last() {
+    let (b, s, _, _) = start_arranged();
+    assert!(s.is_arranged());
+    let a = s.arrangement().unwrap();
+    assert_eq!(ruya_core::geometry::SizeI::new(600, 400), a.canvas);
+    assert_eq!(PointI::new(100, 100), a.origin);
+    assert_eq!(vec![RectI::new(0, 0, 400, 300), RectI::new(200, 100, 400, 300)], a.placed);
+    assert_eq!(vec![0, 1], a.back_to_front, "green in front: drawn last");
+    assert_eq!(Some(a), b.tiler().unwrap().lock().unwrap().fx().arranged, "the tiler draws it");
+}
+
+#[test]
+fn arranged_bring_back_to_front_swaps_the_overlap() {
+    let (b, mut s, red, _) = start_arranged();
+    b.raise(red); // a z-order change nothing reports: the app's timer refreshes
+    s.refresh_stacking();
+    assert_eq!(vec![1, 0], s.arrangement().unwrap().back_to_front);
+}
+
+#[test]
+fn arranged_move_window_the_picture_grows() {
+    let (b, mut s, _, green) = start_arranged();
+    b.move_window(green, RectI::new(600, 200, 400, 300));
+    s.process_inputs();
+    assert_eq!(Some(ruya_core::geometry::SizeI::new(900, 400)), canvas(&s));
+    assert_eq!(1, b.outputs().len());
+}
+
+#[test]
+fn arranged_frozen_move_window_keeps_the_picture_until_live() {
+    let (b, mut s, _, green) = start_arranged();
+    s.set_state(Frozen);
+    b.move_window(green, RectI::new(600, 200, 400, 300));
+    s.process_inputs();
+    assert_eq!(Some(ruya_core::geometry::SizeI::new(600, 400)), canvas(&s), "the audience's picture doesn't change outside Live");
+    s.set_state(Live);
+    assert_eq!(Some(ruya_core::geometry::SizeI::new(900, 400)), canvas(&s));
+}
+
+#[test]
+fn arranged_switch_to_grid_and_back_keeps_the_output() {
+    let (b, mut s, _, _) = start_arranged();
+    s.take_events();
+    s.apply_settings(AppSettings::default());
+    assert!(!s.is_arranged());
+    assert_eq!(None, b.tiler().unwrap().lock().unwrap().fx().arranged);
+    assert!(s.take_events().contains(&SessionEvent::TilesChanged), "the sharing line says Tiled again");
+    s.apply_settings(arranged_settings());
+    assert!(s.is_arranged());
+    assert_eq!(1, b.outputs().len());
+    assert_eq!(1, b.tilers());
+}
+
+#[test]
+fn arranged_cells_are_one_to_one_so_effects_keep_their_size() {
+    let (b, s, _, _) = start_arranged();
+    b.set_cursor(Some(PointI::new(150, 150)));
+    let o = b.pipeline_by_id(0).lock().unwrap().overlays();
+    assert_eq!(1.0, o.fx_scale);
+    assert_eq!(None, o.spotlight, "the whole picture has the spotlight, not a tile");
+    drop(s);
+}
+
+#[test]
+fn arranged_closed_tile_leaves_the_picture() {
+    let b = FakeBackend::new();
+    let mut s = Session::new(b.clone(), arranged_settings());
+    let red = b.add_window(RectI::new(100, 100, 400, 300), "Red");
+    let green = b.add_window(RectI::new(300, 200, 400, 300), "Green");
+    let blue = b.add_window(RectI::new(800, 100, 300, 200), "Blue");
+    s.start(tiled(&[w(red), w(green), w(blue)])).unwrap();
+    assert_eq!(Some(ruya_core::geometry::SizeI::new(1000, 400)), canvas(&s));
+    b.close_window(blue);
+    s.process_inputs();
+    assert_eq!(Some(ruya_core::geometry::SizeI::new(600, 400)), canvas(&s));
+}
+
+#[test]
+fn arranged_second_monitor_falls_back_with_a_notice_and_comes_back() {
+    let (b, mut s, _, green) = start_arranged();
+    s.take_events();
+    b.move_window(green, RectI::new(2100, 200, 400, 300)); // on the second monitor
+    s.process_inputs();
+    assert!(!s.is_arranged(), "falls back to the grid");
+    assert!(notices(&s.take_events()).contains(&ruya_session::session::ARRANGED_FALLBACK.to_string()));
+    b.move_window(green, RectI::new(300, 200, 400, 300));
+    s.process_inputs();
+    assert!(s.is_arranged(), "back to As arranged");
+}
+
+fn split_monitors(b: &FakeBackend) {
+    // Split at x = 400: red (100..500) is mostly on the left one, green (300..700) on the right.
+    let m = |h, r| ruya_session::Monitor { handle: h, bounds: r, work_area: r };
+    b.set_monitors(vec![m(1, RectI::new(0, 0, 400, 1080)), m(2, RectI::new(400, 0, 1520, 1080))]);
+}
+
+#[test]
+fn arranged_start_on_two_monitors_notice_and_grid() {
+    let b = FakeBackend::new();
+    split_monitors(&b);
+    let mut s = Session::new(b.clone(), arranged_settings());
+    let red = b.add_window(RectI::new(100, 100, 400, 300), "Red");
+    let green = b.add_window(RectI::new(300, 200, 400, 300), "Green");
+    s.start(tiled(&[w(red), w(green)])).unwrap();
+    assert!(!s.is_arranged());
+    assert_eq!(vec![ruya_session::session::ARRANGED_FALLBACK.to_string()], notices(&s.take_events()));
+}
+
+#[test]
+fn arranged_on_two_monitors_switched_back_on_notice_again() {
+    let b = FakeBackend::new();
+    split_monitors(&b);
+    let mut s = Session::new(b.clone(), arranged_settings());
+    let red = b.add_window(RectI::new(100, 100, 400, 300), "Red");
+    let green = b.add_window(RectI::new(300, 200, 400, 300), "Green");
+    s.start(tiled(&[w(red), w(green)])).unwrap();
+    s.apply_settings(AppSettings::default());
+    s.apply_settings(arranged_settings());
+    s.refresh_stacking(); // the timer: no third notice
+    let n: Vec<String> = notices(&s.take_events()).into_iter().filter(|n| n == ruya_session::session::ARRANGED_FALLBACK).collect();
+    assert_eq!(2, n.len());
+}
+
+#[test]
+fn arranged_switch_to_grid_while_frozen_tiles_keep_their_places_until_live() {
+    let (b, mut s, _, _) = start_arranged();
+    b.set_cursor(Some(PointI::new(150, 150)));
+    s.set_state(Frozen);
+    s.apply_settings(AppSettings::default());
+    assert!(s.is_arranged(), "the picture waits for Live");
+    assert_eq!(1.0, b.pipeline_by_id(0).lock().unwrap().overlays().fx_scale, "the tile keeps its 1:1 place");
+    s.set_state(Live);
+    assert!(!s.is_arranged());
+    assert_ne!(1.0, b.pipeline_by_id(0).lock().unwrap().overlays().fx_scale, "now in its grid cell");
+}
+
+#[test]
+fn arranged_tile_has_no_own_zoom_or_spotlight() {
+    let (b, mut s, _, _) = start_arranged();
+    b.set_cursor(Some(PointI::new(150, 150)));
+    s.toggle_spotlight();
+    s.toggle_zoom();
+    let o = b.pipeline_by_id(0).lock().unwrap().overlays();
+    assert_eq!(None, o.spotlight);
+    assert_eq!(None, o.zoom);
+    let fx = b.tiler().unwrap().lock().unwrap().fx();
+    assert!(fx.spotlight.is_some(), "the whole picture is spotlit");
+    assert_eq!(Vec2::new(50.0, 50.0), fx.spotlight.unwrap().center, "in canvas coordinates");
+}
