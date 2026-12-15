@@ -87,11 +87,34 @@ impl WgcFrameSource {
     /// Asks Windows 11 to drop the yellow capture border. Cosmetic: failure is fine (and
     /// `SetIsBorderRequired` may report 0x80070490 even when it worked).
     fn try_borderless(&self) {
-        let access = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).and_then(|op| op.join());
-        if let Err(e) = access.and_then(|_| self.session.SetIsBorderRequired(false)) {
+        if !borderless_allowed() {
+            return;
+        }
+        if let Err(e) = self.session.SetIsBorderRequired(false) {
             tracing::debug!("borderless capture: {e}");
         }
     }
+}
+
+/// Asks once whether captures may drop the yellow border. On a helper thread: waiting on the async
+/// request from a COM STA thread (GPUI's UI thread is one) deadlocks, since its completion is
+/// delivered through that thread's message loop, which the wait blocks.
+fn borderless_allowed() -> bool {
+    static ALLOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALLOWED.get_or_init(|| {
+        std::thread::spawn(|| {
+            let access = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).and_then(|op| op.join());
+            match access {
+                Ok(_) => true,
+                Err(e) => {
+                    tracing::debug!("borderless capture not requested: {e}");
+                    true // SetIsBorderRequired may still work; it reports its own failure
+                }
+            }
+        })
+        .join()
+        .unwrap_or(false)
+    })
 }
 
 /// Buffers at least as large as the biggest monitor, so a window can grow up to monitor size

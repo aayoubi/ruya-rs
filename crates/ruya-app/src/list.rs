@@ -1,0 +1,200 @@
+//! The window list (A6; spike S4): every shareable window and screen. A click on a row shares it,
+//! and ＋ ticks it for quick switching. The popup never takes the keyboard, so the presenter keeps
+//! typing in their app. It stays open while rows are ticked, and closes on a click outside it and
+//! the panel, which the platform thread reports.
+
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::label::Label;
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::*;
+use ruya_core::scenes::{SwitchItem, screen_choices, window_choices};
+use ruya_session::Backend as _;
+use ruya_win::platform::PlatformCommand;
+use ruya_win::windowing::{enumerator, exclusion, info, presenter};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use crate::hwnd::outside_app;
+use crate::model::{Ruya, ruya};
+
+const WIDTH: f32 = 360.0;
+const ROW: f32 = 30.0;
+const MAX_ROWS: usize = 14;
+
+static LIST: AtomicIsize = AtomicIsize::new(0);
+
+pub fn hwnd() -> Option<HWND> {
+    let h = LIST.load(Ordering::SeqCst);
+    (h != 0).then_some(HWND(h as *mut _))
+}
+
+struct List {
+    ruya: Entity<Ruya>,
+    _observe: Subscription,
+}
+
+#[derive(Clone)]
+struct Row {
+    item: SwitchItem,
+    title: String,
+    detail: String,
+    shared: bool,
+}
+
+fn rows(r: &Ruya) -> Vec<Row> {
+    let b = r.session.backend();
+    let shared = r.session.target().and_then(|t| t.hwnd());
+    let monitors: Vec<_> = b.monitors().iter().map(|m| m.bounds).collect();
+    let region = match r.session.target() {
+        Some(ruya_session::CaptureTarget::Region(t)) => Some(t.region),
+        _ => None,
+    };
+    let windows = window_choices(&b.candidates(), shared).into_iter().map(|w| Row {
+        item: SwitchItem::Window(w.hwnd),
+        title: w.title,
+        detail: w.app,
+        shared: w.is_shared,
+    });
+    let screens = screen_choices(&monitors, region).into_iter().map(|s| Row {
+        item: SwitchItem::Screen(s.bounds),
+        title: s.name,
+        detail: s.detail,
+        shared: s.is_shared,
+    });
+    windows.chain(screens).collect()
+}
+
+impl Render for List {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let r = self.ruya.read(cx);
+        let list = rows(r);
+        let ticked: Vec<bool> = list.iter().map(|row| r.quick.contains(&row.item)).collect();
+        let model = self.ruya.clone();
+        v_flex()
+            .size_full()
+            .p(px(6.))
+            .gap(px(2.))
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .border_1()
+            .border_color(theme.border)
+            .child(Label::new("Click to share · ＋ adds to quick switch").text_xs().text_color(theme.muted_foreground).px_2().py_1())
+            .child(v_flex().id("rows").flex_1().overflow_y_scroll().children(list.into_iter().zip(ticked).enumerate().map(
+                |(i, (row, ticked))| {
+                    let (m1, m2, item) = (model.clone(), model.clone(), row.item);
+                    h_flex()
+                        .h(px(ROW))
+                        .gap_1()
+                        .child(
+                            Button::new(("tick", i))
+                                .xsmall()
+                                .ghost()
+                                .label(if ticked { "✓" } else { "＋" })
+                                .selected(ticked)
+                                .tooltip(if ticked { "Remove from quick switch" } else { "Add to quick switch" })
+                                .on_click(move |_, _, cx| m1.update(cx, |r, cx| r.toggle_quick(item, cx))),
+                        )
+                        .child(
+                            Button::new(("row", i))
+                                .ghost()
+                                .small()
+                                .flex_1()
+                                .justify_start()
+                                .selected(row.shared)
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .min_w_0()
+                                        .gap_2()
+                                        .child(div().flex_1().min_w_0().overflow_hidden().child(Label::new(row.title).text_sm().truncate()))
+                                        .child(
+                                            div().flex_none().child(Label::new(row.detail).text_xs().text_color(theme.muted_foreground)),
+                                        ),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    m2.update(cx, |r, cx| match item {
+                                        SwitchItem::Window(w) => r.share_listed_window(w, cx),
+                                        SwitchItem::Screen(b) => r.share_screen(b, cx),
+                                    });
+                                    cx.defer(close);
+                                }),
+                        )
+                },
+            )))
+    }
+}
+
+pub fn is_open() -> bool {
+    hwnd().is_some()
+}
+
+pub fn toggle(cx: &mut App) {
+    if is_open() { close(cx) } else { open(cx) }
+}
+
+pub fn close(cx: &mut App) {
+    let Some(h) = hwnd() else { return };
+    LIST.store(0, Ordering::SeqCst);
+    ruya(cx).read(cx).send(PlatformCommand::WatchOutsideClicks(Vec::new()));
+    outside_app(cx, move || unsafe {
+        let _ = PostMessageW(Some(h), WM_CLOSE, Default::default(), Default::default());
+    });
+}
+
+pub fn open(cx: &mut App) {
+    let Some(panel) = crate::panel::hwnd() else { return };
+    let model = ruya(cx);
+    let count = rows(model.read(cx)).len().clamp(1, MAX_ROWS);
+    let height = 12.0 + 24.0 + ROW * count as f32 + 2.0;
+    let options = WindowOptions {
+        kind: WindowKind::PopUp,
+        focus: false,
+        show: true,
+        titlebar: None,
+        is_resizable: false,
+        is_minimizable: false,
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(WIDTH), px(height))))),
+        ..Default::default()
+    };
+    let m = model.clone();
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        if let Some(h) = crate::hwnd::hwnd_of(window) {
+            LIST.store(h.0 as isize, Ordering::SeqCst);
+            exclusion::try_exclude(h);
+            m.read(cx).send(PlatformCommand::WatchOutsideClicks(vec![enumerator::id(h), enumerator::id(panel)]));
+            let scale = window.scale_factor();
+            outside_app(cx, move || {
+                if let Err(e) = presenter::make_non_activating(h) {
+                    tracing::error!("window list stays activating: {e}");
+                }
+                place_beside_panel(h, panel, (WIDTH * scale) as i32, (height * scale) as i32, (8.0 * scale) as i32);
+            });
+        }
+        cx.new(|cx| {
+            let observe = cx.observe(&m, |_, _, cx| cx.notify());
+            List { ruya: m.clone(), _observe: observe }
+        })
+    })
+    .detach();
+}
+
+/// Above the panel, right edges aligned; to its left when there is no room above.
+fn place_beside_panel(h: HWND, panel: HWND, w: i32, hgt: i32, gap: i32) {
+    let p = info::rect(panel);
+    let wa = unsafe {
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(panel, MONITOR_DEFAULTTONEAREST), &mut mi);
+        mi.rcWork
+    };
+    let (x, y) =
+        if p.top - gap - hgt >= wa.top { (p.right - w, p.top - gap - hgt) } else { (p.left - gap - w, (p.bottom - hgt).max(wa.top)) };
+    unsafe {
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), x, y, w, hgt, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}

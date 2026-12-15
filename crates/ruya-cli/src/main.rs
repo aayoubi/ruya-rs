@@ -28,7 +28,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const USAGE: &str = "usage: ruya-cli --share-region X,Y,W,H | --share-window TITLE [--show] [--no-cursor]
-  then type on stdin: live | freeze | cover | region X,Y,W,H | window TITLE | follow | show | quit";
+  then type on stdin: live | freeze | cover | region X,Y,W,H | window TITLE | follow | show | quit
+       ruya-cli --snapshot EXE OUT.png
+  saves each visible window of the process EXE (e.g. Ruya.exe) as OUT-1.png, OUT-2.png, …
+  (run that app with --demo: windows excluded from capture come out black)";
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum What {
@@ -139,11 +142,32 @@ fn report(events: Vec<SessionEvent>) -> bool {
     stopped
 }
 
+mod snapshot;
+
 /// Posted to the message window: commands wait, or the session has signals to handle.
 const WM_WORK: u32 = WM_APP + 1;
 
 fn main() {
-    let args = match parse_args(std::env::args().skip(1)) {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("--snapshot") {
+        let (Some(exe), Some(out)) = (raw.get(1), raw.get(2)) else {
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        };
+        match snapshot::run(exe, out) {
+            Ok(0) => {
+                eprintln!("no visible window of {exe}");
+                std::process::exit(1);
+            }
+            Ok(n) => eprintln!("{n} window(s) saved"),
+            Err(e) => {
+                eprintln!("ruya-cli: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    let args = match parse_args(raw) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");

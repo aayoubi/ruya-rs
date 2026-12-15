@@ -1,0 +1,511 @@
+//! The app's state (C#: the `App` class's wiring): the sharing session, settings, the quick-switch
+//! list, the platform thread (hotkeys, Follow me) and the presenter's notices. One entity, on the
+//! UI thread, reachable as a global; the panel and the tray observe it.
+
+use std::time::Duration;
+
+use gpui_kit::*;
+use ruya_core::geometry::{CropInsets, RectI, WindowFit};
+use ruya_core::input::HotkeyChord;
+use ruya_core::presentation::{PresentationState, StateToggle};
+use ruya_core::scenes::{NowSharing, QuickSwitch, SwitchItem, app_name};
+use ruya_core::settings::{AppSettings, SettingsStore};
+use ruya_core::window::WindowId;
+use ruya_session::win::WinBackend;
+use ruya_session::{Backend, CaptureTarget, FollowMeController, Session, SessionEvent, scene_resolver, starter};
+use ruya_win::graphics::Gpu;
+use ruya_win::input::HotkeyRegistration;
+use ruya_win::output::PreviewFrame;
+use ruya_win::platform::{Platform, PlatformCommand, PlatformEvent};
+
+/// How long a notice stays on the panel.
+const NOTICE_FOR: Duration = Duration::from_secs(8);
+
+pub struct Ruya {
+    pub session: Session<WinBackend>,
+    pub settings: AppSettings,
+    store: Option<SettingsStore>,
+    pub quick: QuickSwitch,
+    platform: Option<Platform>,
+    follow: FollowMeController,
+    follow_switch: async_channel::Receiver<SwitchItem>,
+    /// What the presenter should know (a refusal, a closed window); cleared after a while.
+    pub notice: Option<String>,
+    notice_seq: u64,
+    /// A picker is open: the panel is out of the way and the hotkeys that open things are inert.
+    pub picking: bool,
+    /// The latest audience preview (a background thread delivers it), and a count of them.
+    pub preview: Option<PreviewFrame>,
+    pub preview_seq: usize,
+    sharing_hotkeys: bool,
+}
+
+/// The app's one [`Ruya`].
+pub struct RuyaGlobal(pub Entity<Ruya>);
+
+impl Global for RuyaGlobal {}
+
+pub fn ruya(cx: &App) -> Entity<Ruya> {
+    cx.global::<RuyaGlobal>().0.clone()
+}
+
+impl Ruya {
+    /// Builds the app state and starts listening to the session, the platform and the preview.
+    pub fn init(cx: &mut App) -> Entity<Ruya> {
+        let (settings, store) = load_settings();
+        tracing::info!("settings loaded");
+        let (preview_tx, preview_rx) = async_channel::bounded::<PreviewFrame>(1);
+        let gpu = match Gpu::new() {
+            Ok(g) => std::sync::Arc::new(g),
+            Err(e) => {
+                tracing::error!("no Direct3D device: {e}");
+                panic!("Ruya needs Direct3D 11: {e}");
+            }
+        };
+        let backend = WinBackend::new(gpu).with_preview(std::sync::Arc::new(move |f| {
+            let _ = preview_tx.force_send(f); // only the newest picture matters
+        }));
+        let mut session = Session::new(backend, settings.clone());
+        session.set_preview_enabled(!settings.hide_audience_preview);
+        let (wake_tx, wake_rx) = async_channel::unbounded::<()>();
+        session.set_waker(move || {
+            let _ = wake_tx.try_send(());
+        });
+        tracing::info!("session ready");
+        let (platform, platform_rx) = match Platform::start() {
+            Ok((p, rx)) => (Some(p), Some(rx)),
+            Err(e) => {
+                tracing::error!("platform thread not started (no hotkeys, no Follow me): {e}");
+                (None, None)
+            }
+        };
+        // Follow me asks for a switch; the model makes it after the event that asked has been handled.
+        let (follow_tx, follow_rx) = async_channel::unbounded::<SwitchItem>();
+        let follow = FollowMeController::new(
+            Box::new(move |item| {
+                let _ = follow_tx.try_send(item);
+                Ok(())
+            }),
+            None,
+        );
+        let entity = cx.new(|_| Ruya {
+            session,
+            settings,
+            store,
+            quick: QuickSwitch::new(),
+            platform,
+            follow,
+            follow_switch: follow_rx,
+            notice: None,
+            notice_seq: 0,
+            picking: false,
+            preview: None,
+            preview_seq: 0,
+            sharing_hotkeys: false,
+        });
+        cx.set_global(RuyaGlobal(entity.clone()));
+
+        let e = entity.clone();
+        cx.spawn(async move |cx| {
+            while wake_rx.recv().await.is_ok() {
+                cx.update(|cx| e.update(cx, |r, cx| r.pump(cx)));
+            }
+        })
+        .detach();
+        let e = entity.clone();
+        cx.spawn(async move |cx| {
+            while let Ok(f) = preview_rx.recv().await {
+                cx.update(|cx| {
+                    e.update(cx, |r, cx| {
+                        if r.session.is_active() {
+                            r.preview = Some(f);
+                            r.preview_seq += 1;
+                            cx.notify();
+                        }
+                    })
+                });
+            }
+        })
+        .detach();
+        if let Some(rx) = platform_rx {
+            let e = entity.clone();
+            cx.spawn(async move |cx| {
+                while let Ok(ev) = rx.recv().await {
+                    cx.update(|cx| e.update(cx, |r, cx| r.on_platform(ev, cx)));
+                }
+            })
+            .detach();
+        }
+        let e = entity.clone();
+        let follow_rx = entity.read(cx).follow_switch.clone();
+        cx.spawn(async move |cx| {
+            while let Ok(item) = follow_rx.recv().await {
+                cx.update(|cx| e.update(cx, |r, cx| r.switch_to(item, cx)));
+            }
+        })
+        .detach();
+        entity.update(cx, |r, _| r.register("showPanel", &r.settings.hotkeys.show_panel.clone()));
+        tracing::info!("app state ready");
+        entity
+    }
+
+    // ---- what the panel shows ----
+
+    /// The "Sharing …" line (A14), or `None` when idle.
+    pub fn sharing_line(&self) -> Option<String> {
+        let b = self.session.backend();
+        match self.session.target()? {
+            CaptureTarget::Window(w) => {
+                let d = b.describe(w.hwnd);
+                Some(NowSharing::for_window(&d.title, app_name(&d.exe), w.insets != CropInsets::NONE))
+            }
+            CaptureTarget::Region(r) => {
+                let monitors: Vec<RectI> = b.monitors().iter().map(|m| m.bounds).collect();
+                Some(NowSharing::for_region(r.region, &monitors))
+            }
+            CaptureTarget::Tiled(t) => Some(format!("Tiled · {} windows", t.windows().len())),
+        }
+    }
+
+    pub fn state(&self) -> PresentationState {
+        self.session.state()
+    }
+
+    pub fn is_sharing(&self) -> bool {
+        self.session.is_active()
+    }
+
+    // ---- notices ----
+
+    pub fn notify(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        let text = text.into();
+        tracing::info!(notice = %text);
+        self.notice = Some(text);
+        self.notice_seq += 1;
+        let seq = self.notice_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTICE_FOR).await;
+            let _ = this.update(cx, |r, cx| {
+                if r.notice_seq == seq {
+                    r.notice = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // ---- the session ----
+
+    /// Handles what the session queued and what it reports.
+    pub fn pump(&mut self, cx: &mut Context<Self>) {
+        self.session.process_inputs();
+        let events = self.session.take_events();
+        if !events.is_empty() {
+            tracing::debug!(?events, active = self.session.is_active(), "session events");
+        }
+        for e in &events {
+            self.follow.on_session_event(e);
+            match e {
+                SessionEvent::Notice(n) => self.notify(n.clone(), cx),
+                SessionEvent::Started => {
+                    self.send(PlatformCommand::ForgetInput);
+                    self.sync_sharing_hotkeys();
+                }
+                SessionEvent::TargetSwitched => self.send(PlatformCommand::ForgetInput),
+                SessionEvent::Stopped => {
+                    self.preview = None;
+                    self.preview_seq += 1;
+                    self.sync_sharing_hotkeys();
+                }
+                _ => {}
+            }
+        }
+        if !events.is_empty() {
+            crate::tray::sync(self);
+            cx.notify();
+        }
+    }
+
+    pub fn send(&self, c: PlatformCommand) {
+        if let Some(p) = &self.platform {
+            p.send(c);
+        }
+    }
+
+    /// Shares `target`, or switches to it while sharing (keeping the output window).
+    pub fn share(&mut self, target: CaptureTarget, cx: &mut Context<Self>) -> bool {
+        let mut notes = Vec::new();
+        let ok = starter::try_switch(&mut self.session, target, &mut |m| notes.push(m));
+        tracing::info!(ok, active = self.session.is_active(), ?notes, "share");
+        for n in notes {
+            self.notify(n, cx);
+        }
+        if ok && let Some(CaptureTarget::Region(r)) = self.session.target() {
+            let region = r.region;
+            self.settings.last_region = Some(region);
+            self.save();
+        }
+        self.pump(cx);
+        ok
+    }
+
+    pub fn share_window(&mut self, w: WindowId, insets: CropInsets, cx: &mut Context<Self>) {
+        self.share(CaptureTarget::window(w, insets), cx);
+    }
+
+    pub fn share_region(&mut self, region: RectI, cx: &mut Context<Self>) {
+        let monitors = self.session.backend().monitors();
+        let target = CaptureTarget::region(region, ruya_session::Monitor::for_rect(&monitors, region));
+        self.share(target, cx);
+    }
+
+    /// Runs a starter call, shows what it reports, and handles what the session queued.
+    fn start_with(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Self, &mut dyn FnMut(String)) -> bool) -> bool {
+        let mut notes = Vec::new();
+        let ok = f(self, &mut |m| notes.push(m));
+        for n in notes {
+            self.notify(n, cx);
+        }
+        self.pump(cx);
+        ok
+    }
+
+    /// A window picked in the window list.
+    pub fn share_listed_window(&mut self, w: WindowId, cx: &mut Context<Self>) {
+        self.start_with(cx, |r, n| starter::try_share_listed_window(&mut r.session, w, n));
+    }
+
+    /// A screen button or a screen in the window list.
+    pub fn share_screen(&mut self, bounds: RectI, cx: &mut Context<Self>) {
+        self.start_with(cx, |r, n| starter::try_share_screen(&mut r.session, bounds, n));
+    }
+
+    /// A quick-switch chip or Follow me.
+    pub fn switch_to(&mut self, item: SwitchItem, cx: &mut Context<Self>) {
+        let mut notes = Vec::new();
+        starter::try_switch_to(&mut self.session, &mut self.quick, item, &mut |m| notes.push(m));
+        for n in notes {
+            self.notify(n, cx);
+        }
+        self.pump(cx);
+    }
+
+    pub fn set_state(&mut self, s: PresentationState, cx: &mut Context<Self>) {
+        self.session.set_state(s);
+        self.pump(cx);
+    }
+
+    pub fn toggle(&mut self, t: StateToggle, cx: &mut Context<Self>) {
+        if self.session.is_active() {
+            self.session.toggle(t);
+            self.pump(cx);
+        }
+    }
+
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        self.session.stop();
+        self.pump(cx);
+    }
+
+    pub fn toggle_output_shown(&mut self, cx: &mut Context<Self>) {
+        self.session.toggle_output_shown();
+        self.pump(cx);
+    }
+
+    /// The panel is visible: it wants the audience preview (unless Settings turned it off).
+    pub fn set_panel_visible(&mut self, visible: bool) {
+        self.session.set_preview_enabled(visible && !self.settings.hide_audience_preview);
+        if !visible {
+            self.preview = None;
+            self.preview_seq += 1;
+        }
+    }
+
+    /// Region shares take the bounds of the presented window (C#: `FitToWindow`).
+    pub fn fit_to_window(&mut self, cx: &mut Context<Self>) {
+        let Some(CaptureTarget::Region(r)) = self.session.target().cloned() else {
+            self.notify("Fit to window works while sharing a region.", cx);
+            return;
+        };
+        let windows = ruya_win::windowing::enumerator::bounds(true);
+        let front = ruya_win::windowing::info::foreground();
+        let front = (!front.is_invalid()).then(|| ruya_win::windowing::enumerator::id(front));
+        match WindowFit::pick(front, &windows, r.region) {
+            Some(fit) => {
+                self.session.update_target_screen_rect(fit);
+                self.pump(cx);
+            }
+            None => self.notify("No window to fit: none is under the shared region.", cx),
+        }
+    }
+
+    /// Shares a saved scene (`Alt+Shift+1…9`).
+    pub fn activate_scene(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(scene) = self.settings.scenes.get(index).cloned() else { return };
+        match scene_resolver::resolve(self.session.backend(), &scene) {
+            Ok(t) => {
+                self.share(t, cx);
+            }
+            Err(e) => self.notify(e, cx),
+        }
+    }
+
+    /// Ticks or unticks a window or screen for quick switching (A6).
+    pub fn toggle_quick(&mut self, item: SwitchItem, cx: &mut Context<Self>) {
+        self.quick.toggle(item);
+        cx.notify();
+    }
+
+    // ---- settings ----
+
+    fn save(&self) {
+        if let Some(store) = &self.store
+            && let Err(e) = store.save(&self.settings)
+        {
+            tracing::error!("settings not saved: {e}");
+        }
+    }
+
+    #[allow(dead_code)] // the Settings window (M7)
+    pub fn apply_settings(&mut self, settings: AppSettings, cx: &mut Context<Self>) {
+        self.settings = settings.clone();
+        self.session.apply_settings(settings);
+        self.save();
+        self.pump(cx);
+        cx.notify();
+    }
+
+    // ---- hotkeys and the platform thread ----
+
+    fn register(&mut self, id: &str, text: &str) {
+        match HotkeyChord::parse(text) {
+            Some(chord) => self.send(PlatformCommand::RegisterHotkey { id: id.into(), chord }),
+            None => tracing::warn!("hotkey {id} {text:?} is not valid"),
+        }
+    }
+
+    /// The state hotkeys belong to Ruya only while sharing.
+    fn sync_sharing_hotkeys(&mut self) {
+        let want = self.session.is_active();
+        if want == self.sharing_hotkeys {
+            return;
+        }
+        self.sharing_hotkeys = want;
+        let h = self.settings.hotkeys.clone();
+        let mut chords: Vec<(String, String)> = [
+            ("toggleFreeze", h.toggle_freeze),
+            ("toggleCover", h.toggle_cover),
+            ("clearInk", h.clear_ink),
+            ("zoom", h.zoom),
+            ("draw", h.draw),
+            ("spotlight", h.spotlight),
+            ("redact", h.redact),
+            ("fitToWindow", h.fit_to_window),
+        ]
+        .into_iter()
+        .map(|(id, text)| (id.to_string(), text))
+        .collect();
+        for i in 0..self.settings.scenes.len().min(9) {
+            chords.push((format!("scene{i}"), format!("Alt+Shift+{}", i + 1)));
+        }
+        for (id, text) in chords {
+            if want {
+                self.register(&id, &text);
+            } else {
+                self.send(PlatformCommand::UnregisterHotkey(id));
+            }
+        }
+    }
+
+    fn on_platform(&mut self, ev: PlatformEvent, cx: &mut Context<Self>) {
+        match ev {
+            PlatformEvent::HotkeyPressed(id) => self.on_hotkey(&id, cx),
+            PlatformEvent::HotkeyRegistered { id, result } => {
+                let text = self.chord_text(&id);
+                match result {
+                    HotkeyRegistration::Ok => {}
+                    HotkeyRegistration::Conflict => self.notify(format!("Hotkey {text} is in use by another app."), cx),
+                    HotkeyRegistration::Invalid => self.notify(format!("Hotkey \"{text}\" is not valid. Change it in Settings."), cx),
+                }
+            }
+            PlatformEvent::Foreground { window, ms_since_input } => {
+                if self.picking {
+                    return; // closing a picker re-activates the window behind it
+                }
+                let items = self.quick.items().to_vec();
+                if let Err(e) = self.follow.on_activated_after(window, ms_since_input, self.session.view(), &items, self.settings.follow_me)
+                {
+                    self.notify(e, cx);
+                }
+            }
+            PlatformEvent::OutsideClick(_) => cx.defer(crate::list::close),
+            PlatformEvent::Tracked { .. } => {}
+        }
+    }
+
+    fn chord_text(&self, id: &str) -> String {
+        let h = &self.settings.hotkeys;
+        match id {
+            "toggleFreeze" => h.toggle_freeze.clone(),
+            "toggleCover" => h.toggle_cover.clone(),
+            "clearInk" => h.clear_ink.clone(),
+            "zoom" => h.zoom.clone(),
+            "draw" => h.draw.clone(),
+            "spotlight" => h.spotlight.clone(),
+            "redact" => h.redact.clone(),
+            "fitToWindow" => h.fit_to_window.clone(),
+            "showPanel" => h.show_panel.clone(),
+            other => other
+                .strip_prefix("scene")
+                .and_then(|n| n.parse::<usize>().ok())
+                .map_or(other.to_string(), |n| format!("Alt+Shift+{}", n + 1)),
+        }
+    }
+
+    fn on_hotkey(&mut self, id: &str, cx: &mut Context<Self>) {
+        tracing::debug!(id, "hotkey");
+        match id {
+            "toggleFreeze" => self.toggle(StateToggle::Freeze, cx),
+            "toggleCover" => self.toggle(StateToggle::Cover, cx),
+            "clearInk" => self.session.clear_ink(),
+            "zoom" => self.session.toggle_zoom(),
+            "draw" => self.session.toggle_draw(),
+            "spotlight" => self.session.toggle_spotlight(),
+            "redact" => self.session.toggle_redact(),
+            "fitToWindow" => self.fit_to_window(cx),
+            "showPanel" => {
+                if !self.picking {
+                    cx.defer(crate::panel::toggle);
+                }
+            }
+            other => {
+                if let Some(i) = other.strip_prefix("scene").and_then(|n| n.parse::<usize>().ok()) {
+                    self.activate_scene(i, cx);
+                }
+            }
+        }
+        self.pump(cx);
+        cx.notify();
+    }
+}
+
+fn load_settings() -> (AppSettings, Option<SettingsStore>) {
+    let Some(app_data) = std::env::var_os("APPDATA").map(std::path::PathBuf::from) else {
+        tracing::warn!("no %APPDATA%: settings are not kept");
+        return (AppSettings::default(), None);
+    };
+    let path = SettingsStore::default_path(&app_data);
+    if let Err(e) = SettingsStore::adopt_legacy(&SettingsStore::legacy_path(&app_data), &path) {
+        tracing::warn!("old Guckloch settings not adopted: {e}");
+    }
+    let store = SettingsStore::new(path);
+    match store.load() {
+        Ok(s) => (s, Some(store)),
+        Err(e) => {
+            tracing::error!("settings not loaded ({e}); using defaults");
+            (AppSettings::default(), Some(store))
+        }
+    }
+}

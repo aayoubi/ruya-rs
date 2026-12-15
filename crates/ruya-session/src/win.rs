@@ -107,15 +107,20 @@ pub struct WinPipeline {
 
 impl Pipeline for WinPipeline {
     fn attach(&mut self, source: CaptureSource, crop: Crop, closed: SignalSink) -> Result<(), String> {
+        tracing::debug!(?source, "attach: item");
         let item = match source {
             CaptureSource::Window(w) => item_for_window(hwnd(w)),
             CaptureSource::Monitor(m) => item_for_monitor(windows::Win32::Graphics::Gdi::HMONITOR(m.handle as *mut _)),
         }
         .map_err(err)?;
+        tracing::debug!("attach: frame source");
         let next = Arc::new(WgcFrameSource::new(self.gpu.clone(), item, self.capture_cursor).map_err(err)?);
+        tracing::debug!("attach: start");
         next.set_closed_sink(Some(Arc::new(move || closed(Signal::SourceClosed))));
         next.start().map_err(err)?; // frames before the attach below are dropped
+        tracing::debug!("attach: render");
         self.render.attach(next.clone(), resolver(crop));
+        tracing::debug!("attach: done");
         if let Some(old) = self.source.replace(next) {
             old.set_closed_sink(None);
         }
@@ -222,7 +227,9 @@ impl Backend for WinBackend {
     }
 
     fn create_output(&self, size: SizeI, at: PointI, closed: SignalSink) -> Result<WinOutput, String> {
+        tracing::debug!("create_output: window");
         let window = Arc::new(OutputWindow::new(self.gpu.clone(), size, Some(at)).map_err(err)?);
+        tracing::debug!("create_output: preview");
         window.on_closed(Some(Arc::new(move || closed(Signal::OutputClosed))));
         let preview = Arc::new(PreviewTap::new(self.gpu.clone(), window.clone() as Arc<dyn RenderTarget>, PREVIEW_PERIOD));
         preview.on_frame(self.preview.clone());
@@ -230,7 +237,9 @@ impl Backend for WinBackend {
     }
 
     fn create_pipeline(&self, output: &WinOutput, overlays: OverlaySource, state: PresentationState) -> Result<WinPipeline, String> {
+        tracing::debug!("create_pipeline: compositor");
         let compositor = Arc::new(Compositor::new(self.gpu.clone()).map_err(err)?);
+        tracing::debug!("create_pipeline: render loop");
         let render = RenderLoop::new(self.gpu.clone(), compositor.clone(), output.preview.clone() as Arc<dyn RenderTarget>, overlays, None)
             .map_err(err)?;
         render.set_state(state); // before the source delivers its first frame

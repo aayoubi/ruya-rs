@@ -6,7 +6,7 @@ mod quick_switch;
 mod scene;
 mod tiles;
 
-pub use choices::{NowSharing, ScreenChoice, WindowChoice, screen_choices, window_choices};
+pub use choices::{NowSharing, ScreenChoice, WindowChoice, app_name, screen_choices, window_choices};
 pub use follow_me::FollowMe;
 pub use quick_switch::{QuickSwitch, SwitchItem};
 pub use scene::{Scene, SceneKind, SceneList, SceneMatcher, SceneNames, WindowCandidate};

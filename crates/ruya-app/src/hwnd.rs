@@ -11,3 +11,12 @@ pub fn hwnd_of(window: &gpui_kit::Window) -> Option<HWND> {
         _ => None,
     }
 }
+
+/// Runs `f` on the UI thread, but outside GPUI's App borrow: from a foreground task's poll.
+///
+/// Win32 calls that change a GPUI window (`SetWindowPos`, `ShowWindow`, `SetForegroundWindow`)
+/// send it messages synchronously; GPUI handles them by borrowing the App, so made from inside an
+/// update or `cx.defer` they are dropped ("RefCell already borrowed") with the frame they ask for.
+pub fn outside_app(cx: &gpui_kit::App, f: impl FnOnce() + 'static) {
+    cx.spawn(async move |_| f()).detach();
+}

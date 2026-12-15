@@ -1,13 +1,21 @@
 //! Ruya: share part of your screen in a meeting, without the meeting app ever seeing the rest.
 //!
-//! M0 shell: logging, exclusion net, tray icon and a "hello" control panel that never takes focus.
+//! M5 shell: the sharing session behind a control panel that never takes focus, pickers, hotkeys,
+//! Follow me and the tray icon.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod args;
 mod hwnd;
+mod list;
 mod logging;
+mod menu;
+mod model;
 mod panel;
+mod pickers;
+mod selftest;
+mod single;
+mod tray;
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 
@@ -24,6 +32,18 @@ fn main() {
     let _log = logging::init();
     let args = Args::parse(std::env::args().skip(1));
     tracing::info!(?args, "arguments");
+    // The self-test runs beside a real instance; it neither claims nor signals.
+    let show_requests = if args.self_test {
+        None
+    } else {
+        match single::claim() {
+            single::Instance::First(rx) => Some(rx),
+            single::Instance::Second => {
+                tracing::info!("Ruya already runs: asked it to show its panel");
+                return;
+            }
+        }
+    };
     // Before any window exists (C#: CaptureExclusion.Disabled).
     ruya_win::windowing::exclusion::set_disabled(args.demo);
 
@@ -50,7 +70,7 @@ fn main() {
                         tracing::debug!(?ev, "tray");
                         match ev {
                             TrayEvent::Select { .. } => cx.update(panel::toggle),
-                            TrayEvent::Context { .. } => tracing::info!("tray menu arrives in M5"),
+                            TrayEvent::Context { x, y } => cx.update(|cx| menu::open(x, y, cx)),
                         }
                     }
                 })
@@ -59,7 +79,20 @@ fn main() {
             Err(e) => tracing::error!("tray icon not created: {e}"),
         }
 
+        let ruya = model::Ruya::init(cx);
         panel::open(args.clone(), cx);
+        if let Some(rx) = show_requests {
+            cx.spawn(async move |cx| {
+                while rx.recv().await.is_ok() {
+                    cx.update(panel::show);
+                }
+            })
+            .detach();
+        }
+        if let Some(region) = args.share_region {
+            // Once the event loop runs (C#: after the panel is shown).
+            cx.spawn(async move |cx| cx.update(|cx| ruya.update(cx, |r, cx| r.share_region(region, cx)))).detach();
+        }
     });
     tracing::info!("Ruya exiting");
 }
