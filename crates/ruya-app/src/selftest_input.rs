@@ -1,6 +1,7 @@
 //! `Ruya --self-test --input` (`make test-input`): the checks that drag, click and press keys, and
 //! so take the foreground. Real input: run them yourself, never while you are typing. Clicks land
-//! only on Ruya's own windows and on a throwaway window this test makes.
+//! only on Ruya's own windows (panel, popups, the frame and the ink overlay) and on a throwaway
+//! window this test makes.
 
 use std::time::Duration;
 
@@ -213,5 +214,48 @@ pub fn run(ui: &Ui, check: &mut dyn FnMut(bool, &str)) {
     check(wait(|| !visible(list), 2000), "a click outside closes it");
     drop(target);
 
+    // --- the frame (E2): drag its top edge with the real mouse. Snapping may pull it a few px.
+    let region = RectI::new(wa.x + 300, wa.y + 200, 480, 270);
+    ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.share_region(region, cx)));
+    std::thread::sleep(Duration::from_millis(700));
+    drag(PointI::new(region.x + 240, region.y), PointI::new(region.x + 300, region.y + 40));
+    let near = |r: Option<RectI>| {
+        r.is_some_and(|r| (r.x - region.x - 60).abs() <= 12 && (r.y - region.y - 40).abs() <= 12 && r.size() == region.size())
+    };
+    check(
+        wait(|| near(ui.run(|cx| ruya(cx).read(cx).session.target_screen_rect())), 2000),
+        "dragging the frame's top edge moves the share",
+    );
+    let region = ui.run(|cx| ruya(cx).read(cx).session.target_screen_rect()).unwrap_or(region);
+
+    // --- draw mode (D1, D3): a drag draws; Ctrl at the press makes a rectangle
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("draw", cx)));
+    std::thread::sleep(Duration::from_millis(300));
+    let inside = |x: i32, y: i32| PointI::new(region.x + x, region.y + y);
+    drag(inside(60, 60), inside(220, 140));
+    let strokes = || ui.run(|cx| ruya(cx).read(cx).session.ink().snapshot());
+    check(strokes().len() == 1, "a drag in draw mode draws a stroke");
+    hold(VK_CONTROL, true);
+    drag(inside(250, 60), inside(400, 200));
+    hold(VK_CONTROL, false);
+    check(strokes().last().map(|s| s.tool()) == Some(ruya_core::ink::InkTool::Rectangle), "Ctrl at the press draws a rectangle");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("clearInk", cx)));
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("draw", cx)));
+    check(strokes().is_empty(), "Clear ink");
+
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.stop(cx)));
+}
+
+/// Presses or releases one key.
+fn hold(vk: VIRTUAL_KEY, down: bool) {
+    let k = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, dwFlags: if down { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP }, ..Default::default() },
+        },
+    };
+    unsafe {
+        SendInput(&[k], size_of::<INPUT>() as i32);
+    }
+    std::thread::sleep(Duration::from_millis(80));
 }
