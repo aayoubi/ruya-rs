@@ -77,6 +77,23 @@ pub fn rect(h: HWND) -> RectI {
     ruya_win::windowing::enumerator::frame_bounds(h)
 }
 
+/// All mouse input passes through it.
+fn click_through(h: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 as isize != 0 }
+}
+
+/// Ctrl+Z can be taken as a hotkey (so Ruya doesn't hold it). Gives it straight back.
+fn ctrl_z_free() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
+    unsafe {
+        let ok = RegisterHotKey(None, 0x7E01, MOD_CONTROL | MOD_NOREPEAT, 'Z' as u32).is_ok();
+        if ok {
+            let _ = UnregisterHotKey(None, 0x7E01);
+        }
+        ok
+    }
+}
+
 /// The window rectangle (layered windows have no invisible border).
 fn win_rect(h: HWND) -> RectI {
     let r = info::rect(h);
@@ -190,6 +207,63 @@ fn run(demo: bool, input: bool, ui: Ui) {
         let _ = PostMessageW(Some(frame), WM_KEYDOWN, WPARAM(VK_LEFT.0 as usize), LPARAM(0));
     }
     check(wait(|| ui.run(|cx| ruya(cx).read(cx).session.target_screen_rect()) == Some(region), 2000), "← nudges it back");
+
+    // --- presenter tools: draw, ink, redact (strokes go straight into the model, as the overlay adds them)
+    let ink = HWND(ui.run(|cx| ruya(cx).read(cx).ink_hwnd().map_or(0, |h| h.0 as isize)) as *mut _);
+    check(!visible(ink), "no ink overlay while there is nothing to show");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("draw", cx)));
+    check(ui.run(|cx| ruya(cx).read(cx).session.draw_on()), "Draw turns draw mode on");
+    check(wait(|| visible(ink), 2000), "the ink overlay covers the region in draw mode");
+    check(win_rect(ink) == region, &format!("exactly over it ({:?})", win_rect(ink)));
+    check(excluded(ink), "the ink overlay is excluded from capture as expected");
+    check(!click_through(ink), "it catches the mouse in draw mode");
+    check(wait(|| !ctrl_z_free(), 2000), "Ruya holds Ctrl+Z while drawing");
+    ui.run(|cx| {
+        let m = ruya(cx).read(cx).session.ink().clone();
+        m.begin(ruya_core::geometry::Vec2::new(20.0, 20.0), None);
+        m.add(ruya_core::geometry::Vec2::new(120.0, 80.0));
+        m.end();
+    });
+    check(ui.run(|cx| ruya(cx).read(cx).session.ink().snapshot().len()) == 1, "a stroke is kept");
+    pause("ink");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("inkColour.B", cx)));
+    check(ui.run(|cx| ruya(cx).read(cx).settings.ink_color.clone()) == "#0A84FF", "B in draw mode picks blue ink");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("draw", cx)));
+    check(wait(|| click_through(ink), 2000), "draw off: the overlay lets clicks through");
+    check(visible(ink), "and still shows the ink");
+    check(wait(ctrl_z_free, 2000), "Ctrl+Z goes back to the apps");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("clearInk", cx)));
+    check(wait(|| !visible(ink), 2000), "Clear ink: nothing left to show");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("inkUndo", cx)));
+    check(ui.run(|cx| ruya(cx).read(cx).session.ink().snapshot().len()) == 1, "undo brings the stroke back");
+    check(wait(|| visible(ink), 2000), "and the overlay shows it again");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("clearInk", cx)));
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("redact", cx)));
+    check(wait(|| visible(ink) && !click_through(ink), 2000), "Redact catches the mouse too");
+    ui.run(|cx| {
+        let m = ruya(cx).read(cx).session.redactions().clone();
+        m.begin(ruya_core::geometry::Vec2::new(10.0, 10.0));
+        m.update(ruya_core::geometry::Vec2::new(200.0, 60.0));
+        m.end();
+    });
+    check(ui.run(|cx| ruya(cx).read(cx).session.redactions().snapshot().len()) == 1, "a redaction box is kept");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("redact", cx)));
+    check(wait(|| visible(ink) && click_through(ink), 2000), "redact off: the box stays outlined, clicks pass");
+    ui.run(|cx| {
+        let m = ruya(cx).read(cx).session.redactions().clone();
+        m.clear();
+    });
+    check(wait(|| !visible(ink), 2000), "no boxes, no overlay");
+    for (id, name) in [("zoom", "Zoom"), ("spotlight", "Spotlight")] {
+        let on = move |cx: &mut App| {
+            let r = ruya(cx).read(cx);
+            if id == "zoom" { r.session.zoom_on() } else { r.session.spotlight_on() }
+        };
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.tool(id, cx)));
+        check(ui.run(on), &format!("{name} on"));
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.tool(id, cx)));
+        check(!ui.run(on), &format!("{name} off"));
+    }
 
     // --- presentation states (A3)
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Frozen, cx)));

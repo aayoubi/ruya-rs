@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use gpui_kit::*;
 use ruya_core::geometry::{CropInsets, RectI, WindowFit};
-use ruya_core::input::HotkeyChord;
+use ruya_core::ink::{InkPalette, InkTool};
+use ruya_core::input::{DrawKeys, HotkeyChord};
 use ruya_core::presentation::{PresentationState, StateToggle};
 use ruya_core::scenes::{NowSharing, QuickSwitch, SceneList, SwitchItem, app_name};
 use ruya_core::settings::{AppSettings, SettingsStore};
@@ -16,7 +17,7 @@ use ruya_session::{Backend, CaptureTarget, FollowMeController, Session, SessionE
 use ruya_win::graphics::Gpu;
 use ruya_win::input::HotkeyRegistration;
 use ruya_win::output::PreviewFrame;
-use ruya_win::overlay::{FrameSpec, OverlayCommand, OverlayEvent, Overlays};
+use ruya_win::overlay::{FrameSpec, InkSpec, OverlayCommand, OverlayEvent, Overlays};
 use ruya_win::platform::{Platform, PlatformCommand, PlatformEvent};
 
 use crate::panel::PanelMode;
@@ -34,6 +35,9 @@ pub struct Ruya {
     overlays: Option<Overlays>,
     /// The frame as last sent, so only changes are sent.
     frame_sent: Option<FrameSpec>,
+    ink_sent: Option<InkSpec>,
+    /// Draw-mode keys (undo, redo, colour letters) are registered.
+    draw_hotkeys: bool,
     follow: FollowMeController,
     follow_switch: async_channel::Receiver<SwitchItem>,
     /// What the presenter should know (a refusal, a closed window); cleared after a while.
@@ -116,6 +120,8 @@ impl Ruya {
             platform,
             overlays,
             frame_sent: None,
+            ink_sent: None,
+            draw_hotkeys: false,
             follow,
             follow_switch: follow_rx,
             notice: None,
@@ -272,6 +278,7 @@ impl Ruya {
             cx.notify();
         }
         self.sync_frame();
+        self.sync_draw_hotkeys();
     }
 
     /// The frame around the shared area, as the session stands now (C#: `FrameOverlayWindow`).
@@ -302,6 +309,25 @@ impl Ruya {
         })
     }
 
+    /// The presenter's ink and redaction boxes over the shared area (C#: `InkOverlayWindow`).
+    fn ink_spec(&self) -> Option<InkSpec> {
+        let s = &self.session;
+        if !s.is_active() || s.is_tiled() {
+            return None;
+        }
+        let pen = s.pen_for(InkTool::Pen);
+        Some(InkSpec {
+            region: s.target_screen_rect()?,
+            follow: s.target()?.hwnd(),
+            drawing: s.draw_on(),
+            redacting: s.redact_on(),
+            ink: s.ink().clone(),
+            redactions: s.redactions().clone(),
+            pen_rgba: pen.color_rgba,
+            pen_width: pen.width,
+        })
+    }
+
     fn sync_frame(&mut self) {
         let spec = self.frame_spec();
         if spec != self.frame_sent {
@@ -310,6 +336,23 @@ impl Ruya {
                 o.send(OverlayCommand::Frame(spec));
             }
         }
+        let ink = self.ink_spec();
+        if ink != self.ink_sent {
+            self.ink_sent = ink.clone();
+            if let Some(o) = &self.overlays {
+                o.send(OverlayCommand::Ink(ink));
+            }
+        }
+    }
+
+    /// The ink overlay's window, for tests.
+    pub fn ink_hwnd(&self) -> Option<windows::Win32::Foundation::HWND> {
+        self.overlays.as_ref().map(|o| o.ink_hwnd())
+    }
+
+    /// A presenter tool from the panel or a hotkey (C# panel buttons).
+    pub fn tool(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.on_hotkey(id, cx);
     }
 
     fn on_overlay(&mut self, ev: OverlayEvent, cx: &mut Context<Self>) {
@@ -509,7 +552,6 @@ impl Ruya {
         }
     }
 
-    #[allow(dead_code)] // the Settings window (M7)
     pub fn apply_settings(&mut self, settings: AppSettings, cx: &mut Context<Self>) {
         self.settings = settings.clone();
         self.session.apply_settings(settings);
@@ -575,6 +617,32 @@ impl Ruya {
         }
     }
 
+    /// Undo, redo and the colour letters belong to Ruya only while draw mode is on and no picker is
+    /// open (C#: `SyncDrawHotkeys`); off, they reach the presented app again.
+    pub fn sync_draw_hotkeys(&mut self) {
+        let want = DrawKeys::held(self.session.draw_on(), self.picking, false);
+        if want == self.draw_hotkeys {
+            return;
+        }
+        self.draw_hotkeys = want;
+        for (id, chord) in DrawKeys::chords() {
+            if want {
+                self.register(&id, &chord);
+            } else {
+                self.send(PlatformCommand::UnregisterHotkey(id));
+            }
+        }
+    }
+
+    /// Sets the ink colour for new strokes (a colour letter in draw mode, or the panel's swatch).
+    pub fn set_ink_color(&mut self, hex: &str, cx: &mut Context<Self>) {
+        if self.settings.ink_color != hex {
+            let mut s = self.settings.clone();
+            s.ink_color = hex.to_string();
+            self.apply_settings(s, cx);
+        }
+    }
+
     fn on_platform(&mut self, ev: PlatformEvent, cx: &mut Context<Self>) {
         match ev {
             PlatformEvent::HotkeyPressed(id) => self.on_hotkey(&id, cx),
@@ -582,6 +650,9 @@ impl Ruya {
                 let text = self.chord_text(&id);
                 match result {
                     HotkeyRegistration::Ok => {}
+                    HotkeyRegistration::Conflict if self.draw_hotkeys && DrawKeys::chords().iter().any(|(i, _)| *i == id) => {
+                        self.notify(format!("Ruya couldn't take {text} while drawing: another app uses it."), cx)
+                    }
                     HotkeyRegistration::Conflict => self.notify(format!("Hotkey {text} is in use by another app."), cx),
                     HotkeyRegistration::Invalid => self.notify(format!("Hotkey \"{text}\" is not valid. Change it in Settings."), cx),
                 }
@@ -601,6 +672,11 @@ impl Ruya {
                 crate::help::close(cx);
             }),
             PlatformEvent::Tracked { .. } => {}
+            PlatformEvent::MouseDown(at) => {
+                if self.session.is_active() {
+                    self.session.add_click(at); // a ripple for the audience, inside the shared area
+                }
+            }
         }
     }
 
@@ -616,6 +692,9 @@ impl Ruya {
             "redact" => h.redact.clone(),
             "fitToWindow" => h.fit_to_window.clone(),
             "showPanel" => h.show_panel.clone(),
+            other if DrawKeys::chords().iter().any(|(i, _)| i == other) => {
+                DrawKeys::chords().into_iter().find(|(i, _)| i == other).map(|(_, c)| c).unwrap_or_default()
+            }
             other => other
                 .strip_prefix("scene")
                 .and_then(|n| n.parse::<usize>().ok())
@@ -634,6 +713,12 @@ impl Ruya {
             "spotlight" => self.session.toggle_spotlight(),
             "redact" => self.session.toggle_redact(),
             "fitToWindow" => self.fit_to_window(cx),
+            "inkUndo" => {
+                self.session.undo_ink();
+            }
+            "inkRedo" | "inkRedoShift" => {
+                self.session.redo_ink();
+            }
             "showPanel" => {
                 if self.picking {
                     self.mode_before_pick = Some(PanelMode::Full); // shown once the picker closes
@@ -644,6 +729,8 @@ impl Ruya {
             other => {
                 if let Some(i) = other.strip_prefix("scene").and_then(|n| n.parse::<usize>().ok()) {
                     self.activate_scene(i, cx);
+                } else if let Some(hex) = DrawKeys::colour_key(other).and_then(InkPalette::hex_for) {
+                    self.set_ink_color(hex, cx);
                 }
             }
         }

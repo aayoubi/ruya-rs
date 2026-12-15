@@ -101,6 +101,7 @@ impl Pick {
             let r = ruya(cx);
             r.update(cx, |r, cx| {
                 r.picking = false;
+                r.sync_draw_hotkeys();
                 let back = r.mode_before_pick.take().unwrap_or(PanelMode::Full);
                 r.set_panel_mode(back, cx);
                 match result {
@@ -260,6 +261,7 @@ pub fn open(kind: Kind, cx: &mut App) {
     }
     r.update(cx, |r, cx| {
         r.picking = true;
+        r.sync_draw_hotkeys(); // the picker's keys must not be drawing keys
         r.mode_before_pick = Some(r.panel_mode);
         r.set_panel_mode(PanelMode::Hidden, cx);
     });

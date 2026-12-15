@@ -64,6 +64,8 @@ pub enum PlatformEvent {
         event: TrackerEvent,
     },
     OutsideClick(PointI),
+    /// A mouse button went down anywhere (C#: hooks' `MouseDown`, for click ripples).
+    MouseDown(PointI),
 }
 
 const WM_COMMAND_READY: u32 = WM_APP + 0x40;
@@ -195,6 +197,7 @@ impl State {
 
     fn after_input(&self, e: &InputEvent) {
         let InputEvent::MouseDown { at, .. } = *e else { return };
+        self.emit(PlatformEvent::MouseDown(at));
         let watched = self.outside.borrow();
         if watched.is_empty() {
             return;

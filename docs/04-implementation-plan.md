@@ -217,6 +217,15 @@ A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `Sessio
 - Ink overlay and pen cursor (D1, D3–D5), with the Alt menu suppressed while drawing (AltMenuMask).
 - Compositor (S12 paths): ink, cursor highlight and ripples (D6), spotlight (D7), zoom with smooth follow (D8), redaction blur (D9, D2D Gaussian blur in the same pass), fit to window (D10), per tile (D11).
 - **Exit:** QA "Annotation and cursor", "Redact", "Spotlight and zoom", "Frame". Overlay desktop tests ported from C#, plus the S11 checks as permanent tests.
+- **Status (2026-12-15, in progress):**
+  - `ruya-win::overlay` runs the overlays on their own thread ("Ruya overlays"), not the platform thread: a slow frame never delays a hotkey or a hook. The UI thread sends specs (`OverlayCommand`) and hears back the presenter's frame edits (`OverlayEvent`). `LayeredWindow` is the base: Direct2D into a premultiplied DIB, `UpdateLayeredWindow`, excluded, topmost or riding on the shared window (owner, its topmost band, `SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS`, input detached).
+  - Frame (E1–E7): state colour, dashed in draw and redact modes, an invisible alpha-1 grab band, drag and resize with snapping to windows and screens, Shift-drag fits to the window under the pointer on release, arrow-key nudge after a click on the frame (the frame activates, so the keys come as `WM_KEYDOWN`, no hook needed), the overlap warning chip, the zoom outline.
+  - Ink overlay (D1, D3–D5): the presenter's copy of strokes and shapes (Ctrl rectangle, Shift line, Alt ellipse with the Alt-menu mask) and the outlined "Redacted" boxes; click-through except in draw or redact mode; never activates; the pen pointer with the ink colour in its nib. It hides when there is nothing to show. Changes made elsewhere (undo, redo, clear) are picked up by a 50 ms revision check.
+  - Panel tools: Zoom, Draw, ink swatch (the 10 presets), Spotlight, Redact, Fit, and Clear ink. While drawing, Ruya holds Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z and the colour letters (`DrawKeys`), and releases them during a pick.
+  - Click ripples: the platform thread reports every mouse-down, and the session ripples the ones inside the shared area.
+  - A fifth GPUI-on-Windows rule: give `Ruya.exe` an 8 MiB main-thread stack (`crates/ruya-app/build.rs`). With the default 1 MiB, a debug build overflowed when the panel switched to the strip.
+  - Not yet: placeholders (image, video, message, S12), the HSV colour picker, occluder holes (tiles, M8), the `FrameFollowsWindow` tests.
+  - Tests: the self-test now checks the frame (placement, exclusion, foreground, a nudge both ways) and the tools (draw and redact catch the mouse and release it, strokes and boxes show and hide, undo, Clear ink, a colour letter, the Ctrl+Z hold, zoom and spotlight toggles). Drags on the frame and real strokes need the mouse, so they belong to `make test-input`.
 
 ### M7 — Settings window (1–2 wks)
 A normal gpui-kit window (S8):

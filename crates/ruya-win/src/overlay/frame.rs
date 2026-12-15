@@ -54,7 +54,7 @@ fn inflate(r: RectI, by: i32) -> RectI {
     RectI::new(r.x - by, r.y - by, r.width + 2 * by, r.height + 2 * by)
 }
 
-fn cursor() -> PointI {
+pub(super) fn cursor() -> PointI {
     let mut p = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut p);
@@ -62,15 +62,15 @@ fn cursor() -> PointI {
     PointI::new(p.x, p.y)
 }
 
-fn key_down(vk: u16) -> bool {
+pub(super) fn key_down(vk: u16) -> bool {
     unsafe { GetKeyState(vk as i32) < 0 }
 }
 
-fn color(rgb: u32, alpha: f32) -> D2D1_COLOR_F {
+pub(super) fn color(rgb: u32, alpha: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: ((rgb >> 16) & 0xFF) as f32 / 255.0, g: ((rgb >> 8) & 0xFF) as f32 / 255.0, b: (rgb & 0xFF) as f32 / 255.0, a: alpha }
 }
 
-fn rect_f(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
+pub(super) fn rect_f(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
