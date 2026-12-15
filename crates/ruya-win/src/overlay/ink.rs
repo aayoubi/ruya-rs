@@ -10,7 +10,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use ruya_core::effects::{RedactBox, Redactions};
-use ruya_core::geometry::{RectI, Vec2};
+use ruya_core::geometry::{PointI, RectI, Vec2};
 use ruya_core::ink::{InkGesture, InkModel, InkPen, InkStroke, InkTool};
 use ruya_core::window::WindowId;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -238,41 +238,35 @@ impl Ink {
         }
     }
 
-    fn output_point(&self, spec: &InkSpec) -> Option<Vec2> {
-        let p = cursor();
+    fn output_point(spec: &InkSpec, p: PointI) -> Option<Vec2> {
         spec.region.contains(p).then(|| Vec2::new((p.x - spec.region.x) as f32, (p.y - spec.region.y) as f32))
     }
 
-    fn begin_stroke(&self, hwnd: HWND) {
-        let Some(spec) = self.state.borrow().spec.clone() else { return };
+    /// Starts a stroke (or redaction box) at a screen point; `(ctrl, shift, alt)` pick the shape.
+    /// Returns whether one started.
+    fn begin_stroke(&self, at: PointI, (ctrl, shift, alt): (bool, bool, bool)) -> bool {
+        let Some(spec) = self.state.borrow().spec.clone() else { return false };
         if !(spec.drawing || spec.redacting) {
-            return;
+            return false;
         }
-        let Some(p) = self.output_point(&spec) else { return };
+        let Some(p) = Self::output_point(&spec, at) else { return false };
         if spec.redacting {
             spec.redactions.begin(p);
         } else {
-            // The overlay never has the keyboard: ask for the physical key state.
-            let alt = key_down(VK_MENU.0);
-            if alt {
-                mask_alt_menu(); // releasing Alt must not open the app's menu bar
-            }
-            let tool = InkGesture::tool_for(key_down(VK_CONTROL.0), key_down(VK_SHIFT.0), alt);
+            let tool = InkGesture::tool_for(ctrl, shift, alt);
             spec.ink.begin(p, Some(InkPen { tool, color_rgba: spec.pen_rgba, width: spec.pen_width }));
         }
         self.state.borrow_mut().stroking = Some(spec.redacting);
-        unsafe {
-            SetCapture(hwnd);
-        }
         self.paint();
+        true
     }
 
-    fn continue_stroke(&self) {
+    fn continue_stroke(&self, at: PointI) {
         let st = self.state.borrow();
         let (Some(redacting), Some(spec)) = (st.stroking, st.spec.clone()) else { return };
         drop(st);
         // Points outside the shared area are dropped.
-        let Some(p) = self.output_point(&spec) else { return };
+        let Some(p) = Self::output_point(&spec, at) else { return };
         if redacting {
             spec.redactions.update(p);
         } else {
@@ -317,11 +311,21 @@ impl Ink {
             }
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_LBUTTONDOWN => {
-                self.begin_stroke(self.hwnd());
+                // The overlay never has the keyboard: ask for the physical key state.
+                let alt = key_down(VK_MENU.0);
+                let drawing = self.state.borrow().spec.as_ref().is_some_and(|s| s.drawing);
+                if alt && drawing {
+                    mask_alt_menu(); // releasing Alt must not open the app's menu bar
+                }
+                if self.begin_stroke(cursor(), (key_down(VK_CONTROL.0), key_down(VK_SHIFT.0), alt)) {
+                    unsafe {
+                        SetCapture(self.hwnd());
+                    }
+                }
                 Some(LRESULT(0))
             }
             WM_MOUSEMOVE => {
-                self.continue_stroke();
+                self.continue_stroke(cursor());
                 Some(LRESULT(0))
             }
             WM_LBUTTONUP | WM_CAPTURECHANGED => {
@@ -395,6 +399,20 @@ unsafe fn draw_stroke(rt: &ID2D1RenderTarget, s: &InkStroke, default_rgba: [f32;
                     }
                 }
             }
+        }
+    }
+}
+
+impl Ink {
+    /// A stroke without the mouse (tests): pressed at the first point with the modifiers, dragged
+    /// through the rest, released.
+    pub(crate) fn simulate(&self, points: &[PointI], modifiers: (bool, bool, bool)) {
+        let Some((first, rest)) = points.split_first() else { return };
+        if self.begin_stroke(*first, modifiers) {
+            for p in rest {
+                self.continue_stroke(*p);
+            }
+            self.end_stroke();
         }
     }
 }

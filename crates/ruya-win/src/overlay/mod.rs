@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 
 pub use frame::{BAND, BORDER, FrameSpec, SNAP_DISTANCE};
 pub use ink::InkSpec;
-use ruya_core::geometry::RectI;
+use ruya_core::geometry::{PointI, RectI};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -27,6 +27,19 @@ pub enum OverlayCommand {
     Ink(Option<InkSpec>),
     /// Runs on the overlay thread (tests).
     Run(Box<dyn FnOnce() + Send>),
+    /// Presenter input without the mouse (tests).
+    #[doc(hidden)]
+    Simulate(Simulated),
+}
+
+/// Presenter input for tests (screen points, physical px).
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub enum Simulated {
+    /// A press on the frame at `from`, a move to `to`, then a release if `release`.
+    FrameDrag { from: PointI, to: PointI, shift: bool, release: bool },
+    /// A stroke through `points` with `(ctrl, shift, alt)` held at the press.
+    InkStroke { points: Vec<PointI>, modifiers: (bool, bool, bool) },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,6 +95,16 @@ impl Overlays {
                                             }
                                         }
                                         OverlayCommand::Run(job) => job(),
+                                        OverlayCommand::Simulate(Simulated::FrameDrag { from, to, shift, release }) => {
+                                            if let Some(f) = f.upgrade() {
+                                                f.simulate_drag(from, to, shift, release);
+                                            }
+                                        }
+                                        OverlayCommand::Simulate(Simulated::InkStroke { points, modifiers }) => {
+                                            if let Some(i) = i.upgrade() {
+                                                i.simulate(&points, modifiers);
+                                            }
+                                        }
                                     }
                                 }
                                 Some(0)
@@ -128,6 +151,15 @@ impl Overlays {
                 let _ = PostMessageW(Some(HWND(self.handles.window as *mut _)), WM_COMMAND_READY, WPARAM(0), LPARAM(0));
             }
         }
+    }
+
+    /// Waits (up to 2 s) until the overlay thread has handled everything sent so far.
+    pub fn flush(&self) -> bool {
+        let (tx, rx) = mpsc::channel();
+        self.send(OverlayCommand::Run(Box::new(move || {
+            let _ = tx.send(());
+        })));
+        rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok()
     }
 
     /// The frame's window (tests look at it).

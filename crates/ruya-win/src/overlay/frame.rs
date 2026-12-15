@@ -261,18 +261,10 @@ impl Frame {
                 Some(LRESULT(1))
             }
             WM_LBUTTONDOWN => {
-                let p = cursor();
-                let mut st = self.state.borrow_mut();
-                let Some(spec) = st.spec.clone() else { return Some(LRESULT(0)) };
-                let hit = FrameHitTest::hit_test(st.shown, p, BAND);
-                if hit == FrameHit::None || !spec.editable {
-                    return Some(LRESULT(0));
-                }
-                let snap = if spec.region_share { snap_targets(hwnd) } else { Vec::new() };
-                st.drag = Some(Drag { hit, start: p, region: spec.region, snap, preview: None });
-                drop(st);
-                unsafe {
-                    SetCapture(hwnd);
+                if self.begin_drag(cursor(), hwnd) {
+                    unsafe {
+                        SetCapture(hwnd);
+                    }
                 }
                 Some(LRESULT(0))
             }
@@ -310,6 +302,32 @@ impl Frame {
             }
             WM_MOUSEACTIVATE => Some(LRESULT(MA_ACTIVATE as isize)),
             _ => None,
+        }
+    }
+
+    /// A press at `p`: on the grab band of an editable frame it starts a drag.
+    fn begin_drag(&self, p: PointI, hwnd: HWND) -> bool {
+        let mut st = self.state.borrow_mut();
+        let Some(spec) = st.spec.clone() else { return false };
+        let hit = FrameHitTest::hit_test(st.shown, p, BAND);
+        if hit == FrameHit::None || !spec.editable {
+            return false;
+        }
+        let snap = if spec.region_share { snap_targets(hwnd) } else { Vec::new() };
+        st.drag = Some(Drag { hit, start: p, region: spec.region, snap, preview: None });
+        true
+    }
+
+    /// A drag without the mouse (tests): pressed at `from` (unless a simulated drag is still
+    /// held), moved to `to` with Shift held or not, then released when `release`.
+    pub(crate) fn simulate_drag(&self, from: PointI, to: PointI, shift: bool, release: bool) {
+        let hwnd = self.hwnd();
+        if self.state.borrow().drag.is_none() && !self.begin_drag(from, hwnd) {
+            return;
+        }
+        self.drag_to(to, shift, hwnd);
+        if release {
+            self.end_drag();
         }
     }
 
