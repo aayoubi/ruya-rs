@@ -200,3 +200,110 @@ fn win_session_preview_shows_the_shared_window_and_stops_with_the_share() {
     std::thread::sleep(Duration::from_millis(400));
     assert_eq!(frames.load(Ordering::SeqCst), after_stop);
 }
+
+// ---- tiled (M8) ----
+
+/// The preview's picture, sampled at the centres of a two-cell grid and at a single share's centre.
+#[derive(Default, Clone, Copy, Debug)]
+struct Seen {
+    width: u32,
+    height: u32,
+    cells: [u32; 2],
+    centre: u32,
+}
+
+fn sampling_desk() -> (Desk, Arc<Mutex<Seen>>) {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let s = seen.clone();
+    let cells = ruya_core::geometry::TileLayout::cells(2, ruya_core::geometry::TileLayout::CANVAS, ruya_core::geometry::TileLayout::GAP);
+    let canvas = ruya_core::geometry::TileLayout::CANVAS;
+    let settings = AppSettings {
+        placeholder: ruya_core::settings::PlaceholderSettings { kind: ruya_core::settings::PlaceholderKind::White, ..Default::default() },
+        ..AppSettings::default()
+    };
+    let desk = Desk::new(
+        move |b| {
+            b.with_preview(Arc::new(move |f: PreviewFrame| {
+                let at = |c: RectI| {
+                    let x = (c.x + c.width / 2) as u64 * f.width as u64 / canvas.width as u64;
+                    let y = (c.y + c.height / 2) as u64 * f.height as u64 / canvas.height as u64;
+                    f.pixel(x as u32, y as u32)
+                };
+                *s.lock().unwrap() = Seen {
+                    width: f.width,
+                    height: f.height,
+                    cells: [at(cells[0]), at(cells[1])],
+                    centre: f.pixel(f.width / 2, f.height / 2),
+                };
+            }))
+        },
+        settings,
+    );
+    desk.on(|s| s.set_preview_enabled(true));
+    (desk, seen)
+}
+
+/// Waits up to 3 s for the picture, letting the session handle its signals meanwhile.
+fn wait_seen(desk: &Desk, seen: &Arc<Mutex<Seen>>, what: &str, ok: impl Fn(&Seen) -> bool) {
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        desk.on(|_| ());
+        let now = *seen.lock().unwrap();
+        if ok(&now) {
+            return;
+        }
+        assert!(Instant::now() < end, "no {what} within 3 s: {now:08X?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+#[ignore = "desktop"]
+fn win_tiled_two_windows_side_by_side_a_closed_one_shows_the_placeholder_then_one_alone() {
+    const BLUE: u32 = 0xFF0000AA;
+    const GREEN: u32 = 0xFF00AA00;
+    let (desk, seen) = sampling_desk();
+    let a = blue();
+    let mut g = SolidColorTestWindow::new(GREEN, RectI::new(700, 300, 320, 240));
+    let (ah, gh) = (id(a.hwnd()), id(g.hwnd()));
+    let tiled = ruya_session::TiledTarget::new(vec![
+        ruya_session::WindowTarget::new(ah, CropInsets::NONE),
+        ruya_session::WindowTarget::new(gh, CropInsets::NONE),
+    ])
+    .unwrap();
+    desk.on(move |s| s.start(CaptureTarget::Tiled(tiled)).unwrap());
+    wait_seen(&desk, &seen, "blue and green cells", |s| s.cells == [BLUE, GREEN]);
+    let output = desk.on(|s| s.output_id());
+
+    g.close();
+    wait_seen(&desk, &seen, "the placeholder in the closed window's cell", |s| s.cells == [BLUE, 0xFFFFFFFF]);
+    assert_eq!(PresentationState::Live, desk.on(|s| s.state()), "the other tile stays live");
+
+    desk.on(move |s| s.switch_target(CaptureTarget::window(ah, CropInsets::NONE)).unwrap());
+    wait_seen(&desk, &seen, "the window alone, at its own 4:3 shape", |s| s.width * 3 == s.height * 4 && s.centre == BLUE);
+    assert_eq!(output, desk.on(|s| s.output_id()), "the meeting app's window stays");
+}
+
+#[test]
+#[ignore = "desktop"]
+fn win_tiled_frozen_to_single_keeps_that_windows_frozen_frame() {
+    const BLUE: u32 = 0xFF0000AA;
+    const GREEN: u32 = 0xFF00AA00;
+    let (desk, seen) = sampling_desk();
+    let a = blue();
+    let g = SolidColorTestWindow::new(GREEN, RectI::new(700, 300, 320, 240));
+    let (ah, gh) = (id(a.hwnd()), id(g.hwnd()));
+    let tiled = ruya_session::TiledTarget::new(vec![
+        ruya_session::WindowTarget::new(ah, CropInsets::NONE),
+        ruya_session::WindowTarget::new(gh, CropInsets::NONE),
+    ])
+    .unwrap();
+    desk.on(move |s| s.start(CaptureTarget::Tiled(tiled)).unwrap());
+    wait_seen(&desk, &seen, "blue and green cells", |s| s.cells == [BLUE, GREEN]);
+    desk.on(|s| s.set_state(PresentationState::Frozen));
+    desk.on(move |s| s.switch_target(CaptureTarget::window(gh, CropInsets::NONE)).unwrap());
+    // Not the placeholder: the frame its tile showed live.
+    wait_seen(&desk, &seen, "green's frozen frame", |s| s.width * 3 == s.height * 4 && s.centre == GREEN);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(GREEN, seen.lock().unwrap().centre);
+}
