@@ -237,4 +237,4 @@ mod tests {
 }
 
 mod overlays;
-pub use overlays::{InkStyle, RenderOverlays, SpotlightFx};
+pub use overlays::{InkStyle, RenderOverlays, SpotlightFx, TiledOverlays};

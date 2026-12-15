@@ -162,19 +162,19 @@ pub fn view_transform(v: ViewRect, size: SizeI) -> Matrix3x2 {
     Matrix3x2 { M11: sx, M12: 0.0, M21: 0.0, M22: sy, M31: -v.x * sx, M32: -v.y * sy }
 }
 
-fn apply(m: &Matrix3x2, p: Vec2) -> Vector2 {
+pub(crate) fn apply(m: &Matrix3x2, p: Vec2) -> Vector2 {
     Vector2 { X: p.x * m.M11 + p.y * m.M21 + m.M31, Y: p.x * m.M12 + p.y * m.M22 + m.M32 }
 }
 
-fn v2(p: Vec2) -> Vector2 {
+pub(crate) fn v2(p: Vec2) -> Vector2 {
     Vector2 { X: p.x, Y: p.y }
 }
 
-fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
+pub(crate) fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
-fn color(c: [f32; 4]) -> D2D1_COLOR_F {
+pub(crate) fn color(c: [f32; 4]) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] }
 }
 
@@ -182,7 +182,7 @@ fn ellipse(c: Vector2, r: f32) -> D2D1_ELLIPSE {
     D2D1_ELLIPSE { point: c, radiusX: r, radiusY: r }
 }
 
-const IDENTITY: Matrix3x2 = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 };
+pub(crate) const IDENTITY: Matrix3x2 = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 };
 
 /// Draws the `v` part of `source` over the whole target (a zoom view). Needs the context lock.
 pub(crate) fn draw_view(dc: &ID2D1DeviceContext, source: &ID3D11Texture2D, v: ViewRect, size: SizeI) -> Result<()> {
@@ -190,6 +190,36 @@ pub(crate) fn draw_view(dc: &ID2D1DeviceContext, source: &ID3D11Texture2D, v: Vi
     let dest = rect(0.0, 0.0, size.width as f32, size.height as f32);
     let src = rect(v.x, v.y, v.width, v.height);
     unsafe { dc.DrawBitmap(&bmp, Some(&dest), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, Some(&src), None) };
+    Ok(())
+}
+
+/// Clear inside the circle, a soft edge, then the dim colour everywhere beyond. Needs the context
+/// lock and a target set on `dc`.
+pub(crate) fn draw_spotlight(dc: &ID2D1DeviceContext, size: SizeI, s: SpotlightFx) -> Result<()> {
+    let stops = [
+        D2D1_GRADIENT_STOP { position: 0.0, color: color([0.0, 0.0, 0.0, 0.0]) },
+        D2D1_GRADIENT_STOP { position: 0.8, color: color([0.0, 0.0, 0.0, 0.0]) },
+        D2D1_GRADIENT_STOP { position: 1.0, color: color([0.0, 0.0, 0.0, s.dim]) },
+    ];
+    unsafe {
+        let collection = dc.CreateGradientStopCollection(
+            &stops,
+            D2D1_COLOR_SPACE_SRGB,
+            D2D1_COLOR_SPACE_SRGB,
+            D2D1_BUFFER_PRECISION_8BPC_UNORM,
+            D2D1_EXTEND_MODE_CLAMP,
+            D2D1_COLOR_INTERPOLATION_MODE_STRAIGHT,
+        )?;
+        let r = s.radius * 1.25;
+        let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+            center: v2(s.center),
+            gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+            radiusX: r,
+            radiusY: r,
+        };
+        let brush = dc.CreateRadialGradientBrush(&props, None, &collection)?;
+        dc.FillRectangle(&rect(0.0, 0.0, size.width as f32, size.height as f32), &brush);
+    }
     Ok(())
 }
 
@@ -286,34 +316,8 @@ impl Draw<'_> {
         Ok(())
     }
 
-    /// Clear inside the circle, a soft edge, then the dim colour everywhere beyond.
     fn spotlight(&self, s: SpotlightFx) -> Result<()> {
-        let dc = self.dc;
-        let stops = [
-            D2D1_GRADIENT_STOP { position: 0.0, color: color([0.0, 0.0, 0.0, 0.0]) },
-            D2D1_GRADIENT_STOP { position: 0.8, color: color([0.0, 0.0, 0.0, 0.0]) },
-            D2D1_GRADIENT_STOP { position: 1.0, color: color([0.0, 0.0, 0.0, s.dim]) },
-        ];
-        unsafe {
-            let collection = dc.CreateGradientStopCollection(
-                &stops,
-                D2D1_COLOR_SPACE_SRGB,
-                D2D1_COLOR_SPACE_SRGB,
-                D2D1_BUFFER_PRECISION_8BPC_UNORM,
-                D2D1_EXTEND_MODE_CLAMP,
-                D2D1_COLOR_INTERPOLATION_MODE_STRAIGHT,
-            )?;
-            let r = s.radius * 1.25;
-            let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-                center: v2(s.center),
-                gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
-                radiusX: r,
-                radiusY: r,
-            };
-            let brush = dc.CreateRadialGradientBrush(&props, None, &collection)?;
-            dc.FillRectangle(&rect(0.0, 0.0, self.size.width as f32, self.size.height as f32), &brush);
-        }
-        Ok(())
+        draw_spotlight(self.dc, self.size, s)
     }
 
     fn ink(&self, o: &RenderOverlays) -> Result<()> {

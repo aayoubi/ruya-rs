@@ -85,3 +85,17 @@ impl Default for RenderOverlays {
         Self::empty()
     }
 }
+
+/// Per-picture input of a tiled share (C#: `TiledOverlays`). Grid: the spotlit tile (the others are
+/// dimmed by `dim`). `arranged` set: the "As arranged" layout, with whole-picture `spotlight` and
+/// `zoom` in canvas coordinates. `animating`: keep rendering without tile frames (zoom easing, a
+/// spotlight following the pointer).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct TiledOverlays {
+    pub spotlight_tile: Option<usize>,
+    pub dim: f32,
+    pub arranged: Option<crate::geometry::Arrangement>,
+    pub spotlight: Option<SpotlightFx>,
+    pub zoom: Option<crate::effects::ViewRect>,
+    pub animating: bool,
+}
