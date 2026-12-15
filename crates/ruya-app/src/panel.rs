@@ -228,12 +228,7 @@ impl Render for Panel {
         let header = h_flex()
             .h(px(28.))
             .gap_2()
-            .child(div().size(px(10.)).rounded_full().bg(match (sharing, state) {
-                (false, _) => theme.muted_foreground,
-                (true, PresentationState::Live) => theme.success,
-                (true, PresentationState::Frozen) => theme.info,
-                (true, PresentationState::Covered) => theme.warning,
-            }))
+            .child(state_dot(sharing.then_some(state), cx))
             .child(
                 // The drag handle (no buttons inside: they would drag too).
                 v_flex()
@@ -430,13 +425,7 @@ impl Panel {
         let r = self.ruya.read(cx);
         let state = r.state();
         let keys = r.settings.hotkeys.clone();
-        let accent = theme.primary;
-        let dot = div().size(px(10.)).rounded_full().border_2();
-        let dot = match state {
-            PresentationState::Live => dot.border_color(accent).bg(accent),
-            PresentationState::Frozen => dot.border_color(accent),
-            PresentationState::Covered => dot.border_color(theme.muted_foreground).bg(theme.muted_foreground),
-        };
+        let dot = state_dot(Some(state), cx);
         let m = self.ruya.clone();
         v_flex()
             .size_full()
@@ -488,6 +477,19 @@ impl Panel {
                     .tooltip(format!("Open Ruya ({})", keys.show_panel))
                     .on_click(|_, _, cx| show(cx)),
             )
+    }
+}
+
+/// Live: a filled accent dot; Frozen: an accent ring; Covered: a muted dot; idle: a muted ring.
+fn state_dot(state: Option<PresentationState>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let (accent, muted) = (theme.primary, theme.muted_foreground);
+    let dot = div().size(px(10.)).rounded_full().border_2();
+    match state {
+        Some(PresentationState::Live) => dot.border_color(accent).bg(accent),
+        Some(PresentationState::Frozen) => dot.border_color(accent),
+        Some(PresentationState::Covered) => dot.border_color(muted).bg(muted),
+        None => dot.border_color(muted),
     }
 }
 
@@ -544,7 +546,7 @@ pub fn open(args: Args, cx: &mut App) {
         }
         let panel = cx.new(|cx| {
             cx.observe_window_appearance(window, |_, window, cx| {
-                gpui_kit::component::theme::Theme::sync_system_appearance(Some(window), cx);
+                crate::theme::apply(Some(window), cx);
             })
             .detach();
             // Placed from here too: GPUI doesn't render a hidden window, so `render` can't show it.

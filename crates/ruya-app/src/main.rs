@@ -17,6 +17,7 @@ mod pickers;
 mod selftest;
 mod selftest_input;
 mod single;
+mod theme;
 mod tray;
 
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -51,7 +52,7 @@ fn main() {
 
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        gpui_kit::component::theme::Theme::sync_system_appearance(None, cx);
+        theme::apply(None, cx);
 
         if args.demo {
             tracing::warn!("demo mode: nothing is excluded from capture");
