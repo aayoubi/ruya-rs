@@ -29,8 +29,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const USAGE: &str = "usage: ruya-cli --share-region X,Y,W,H | --share-window TITLE [--show] [--no-cursor]
   then type on stdin: live | freeze | cover | region X,Y,W,H | window TITLE | follow | show | quit
-       ruya-cli --snapshot EXE OUT.png
-  saves each visible window of the process EXE (e.g. Ruya.exe) as OUT-1.png, OUT-2.png, …
+       ruya-cli --snapshot EXE OUT.png [TITLE]
+  saves each visible window of the process EXE (e.g. Ruya.exe) as OUT-1.png, OUT-2.png, …;
+  with TITLE, only windows whose title contains it
   (run that app with --demo: windows excluded from capture come out black)";
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -154,7 +155,7 @@ fn main() {
             eprintln!("{USAGE}");
             std::process::exit(2);
         };
-        match snapshot::run(exe, out) {
+        match snapshot::run(exe, out, raw.get(3).map(String::as_str)) {
             Ok(0) => {
                 eprintln!("no visible window of {exe}");
                 std::process::exit(1);

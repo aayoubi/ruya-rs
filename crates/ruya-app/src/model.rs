@@ -556,6 +556,21 @@ impl Ruya {
         }
     }
 
+    /// Settings' Save (G1): applies the edited settings and moves the hotkeys to their new chords.
+    pub fn save_settings(&mut self, settings: AppSettings, cx: &mut Context<Self>) {
+        let sharing = self.sharing_hotkeys;
+        if sharing {
+            self.set_sharing_hotkeys(false);
+        }
+        self.send(PlatformCommand::UnregisterHotkey("showPanel".into()));
+        self.apply_settings(settings, cx);
+        self.register("showPanel", &self.settings.hotkeys.show_panel.clone());
+        if sharing && self.session.is_active() {
+            self.set_sharing_hotkeys(true);
+        }
+        tracing::info!("settings saved");
+    }
+
     pub fn apply_settings(&mut self, settings: AppSettings, cx: &mut Context<Self>) {
         self.settings = settings.clone();
         self.session.apply_settings(settings);
@@ -589,9 +604,12 @@ impl Ruya {
     /// The state hotkeys belong to Ruya only while sharing.
     fn sync_sharing_hotkeys(&mut self) {
         let want = self.session.is_active();
-        if want == self.sharing_hotkeys {
-            return;
+        if want != self.sharing_hotkeys {
+            self.set_sharing_hotkeys(want);
         }
+    }
+
+    fn set_sharing_hotkeys(&mut self, want: bool) {
         self.sharing_hotkeys = want;
         let h = self.settings.hotkeys.clone();
         let mut chords: Vec<(String, String)> = [

@@ -237,6 +237,15 @@ A normal gpui-kit window (S8):
 - File picker: `IFileOpenDialog` via the `windows` crate.
 - Changes apply live to the session.
 - **Exit:** G1–G5; intent of `SettingsWindowTests` ported as gpui `test-support` tests.
+- **Status (2026-12-15):** built and tested without input; the hotkey box with real keys is in `make test-input`. Notes:
+  - The state, checks and result live in `ruya_core::settings::draft::SettingsDraft` (C#: the window's `Validate` and `BuildResult`). The `SettingsWindowTests` intents are unit tests there, on Linux: defaults valid with 7 sections; a chord Ruya holds is no conflict; problems under the boxes (not a chord / add Ctrl, Alt or Win / used twice / in use by another app); audience preview and Follow me round-trip; scene rename, move and delete keep everything else, chords written canonically; a missing Image/Video file disables Save. A gpui `test-support` window test was not needed: the window only binds controls to the draft.
+  - "In use by another app" is a trial `RegisterHotKey` (`ruya_win::input::is_taken`); chords Ruya holds (`owned_hotkeys`) are skipped.
+  - Save applies at once: `Ruya::save_settings` lets the old chords go and registers the new ones (sharing ones only while sharing). C# applied on Save too; there is no live preview while editing.
+  - Opened from the panel's ⚙ or the tray menu's "Settings…", above the panel (topmost) when the panel shows. Esc or Cancel closes without saving. Not resizable, 780 × 580, Mica behind the sidebar, the title bar follows light/dark (GPUI, S8).
+  - **Differences from C#:** Settings is kept from the audience by the exclusion net, like every Ruya window (C# left it capturable). The colour rows are a swatch, a hex box and (for ink) the presets, not the picker popup. Both are easy to change.
+  - The theme now also sets the primary-button and slider colours and rebuilds gpui-kit's tokens from the colours (they were derived before Ruya's edits, so primary buttons were black).
+  - `ruya-cli --snapshot EXE OUT.png [TITLE]` skips windows it can't capture and can pick windows by title.
+  - **Hands-on QA left:** type chords into every box (Win combinations: the shell keeps some, such as Win+L); Browse… for an image and a video; the dark theme; a Save while sharing, then use the new keys.
 
 ### M8 — Advanced sharing (3–4 wks)
 - Features:

@@ -34,6 +34,7 @@ enum Item {
     ShareWindow,
     State(PresentationState),
     Stop,
+    Settings,
     Quit,
 }
 
@@ -50,6 +51,7 @@ fn items(r: &Ruya, panel_visible: bool) -> Vec<(Item, String)> {
         }
         v.push((Item::Stop, "Stop sharing".into()));
     }
+    v.push((Item::Settings, "Settings…".into()));
     v.push((Item::Quit, "Quit Ruya".into()));
     v
 }
@@ -62,6 +64,7 @@ fn pick(item: Item, cx: &mut App) {
         Item::ShareWindow => pickers::open(Kind::Window, cx),
         Item::State(s) => ruya(cx).update(cx, |r, cx| r.set_state(s, cx)),
         Item::Stop => ruya(cx).update(cx, |r, cx| r.stop(cx)),
+        Item::Settings => crate::settings::open(None, cx),
         Item::Quit => crate::quit(cx),
     }
 }

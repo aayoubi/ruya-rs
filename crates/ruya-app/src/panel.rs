@@ -246,6 +246,14 @@ impl Render for Panel {
             })
             .child(Button::new("help").ghost().xsmall().label("?").tooltip("Shortcuts").on_click(|_, _, cx| crate::help::toggle(cx)))
             .child(
+                Button::new("settings")
+                    .ghost()
+                    .xsmall()
+                    .label("⚙")
+                    .tooltip("Settings")
+                    .on_click(|_, _, cx| crate::settings::open(None, cx)),
+            )
+            .child(
                 Button::new("hide")
                     .ghost()
                     .xsmall()

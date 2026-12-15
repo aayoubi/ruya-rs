@@ -17,6 +17,7 @@ mod panel;
 mod pickers;
 mod selftest;
 mod selftest_input;
+mod settings;
 mod single;
 mod theme;
 mod tray;

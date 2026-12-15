@@ -45,14 +45,24 @@ fn windows_of(exe: &str) -> Vec<HWND> {
         .collect()
 }
 
-/// Saves the windows; returns how many.
-pub fn run(exe: &str, out: &str) -> Result<usize, String> {
+/// Saves the windows (only those whose title contains `title`, when given); returns how many. A
+/// window that can't be captured is skipped.
+pub fn run(exe: &str, out: &str, title: Option<&str>) -> Result<usize, String> {
     let gpu = Arc::new(Gpu::new().map_err(|e| e.message().to_string())?);
     let stem = out.strip_suffix(".png").unwrap_or(out);
     let mut n = 0;
     for h in windows_of(exe) {
-        let item = item_for_window(h).map_err(|e| e.message().to_string())?;
-        let src = WgcFrameSource::new(gpu.clone(), item, false).map_err(|e| e.message().to_string())?;
+        if title.is_some_and(|t| !enumerator::title_of(h).contains(t)) {
+            eprintln!("not {:?}: {}", title.unwrap_or_default(), info::describe(h));
+            continue;
+        }
+        let src = match item_for_window(h).and_then(|item| WgcFrameSource::new(gpu.clone(), item, false)) {
+            Ok(src) => src,
+            Err(e) => {
+                eprintln!("skipped {:#x}: {}", h.0 as usize, e.message());
+                continue;
+            }
+        };
         let (tx, rx) = mpsc::channel();
         let g = gpu.clone();
         let tx = std::sync::Mutex::new(tx);
@@ -62,7 +72,10 @@ pub fn run(exe: &str, out: &str) -> Result<usize, String> {
                 let _ = tx.lock().unwrap().send((w, hh, ruya_win::graphics::gpu::texture_size(&f.texture).0, px));
             }
         })));
-        src.start().map_err(|e| e.message().to_string())?;
+        if let Err(e) = src.start() {
+            eprintln!("skipped {:#x}: {}", h.0 as usize, e.message());
+            continue;
+        }
         let Ok((w, hh, stride, px)) = rx.recv_timeout(Duration::from_secs(3)) else {
             eprintln!("no frame from {:#x}", h.0 as usize);
             continue;

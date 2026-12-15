@@ -4,7 +4,7 @@ pub mod hooks;
 pub mod hotkeys;
 
 pub use hooks::{InputEvent, LowLevelHooks, MouseButton};
-pub use hotkeys::{GlobalHotkeys, HotkeyRegistration};
+pub use hotkeys::{GlobalHotkeys, HotkeyRegistration, is_taken};
 
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 

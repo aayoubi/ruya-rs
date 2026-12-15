@@ -355,6 +355,67 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(wait(|| !visible(help), 2000), "opening the window list closes the cheatsheet");
     ui.run(crate::list::close);
 
+    // --- Settings (G1–G5), opened without taking the foreground
+    ui.run(|cx| crate::settings::open_with(None, false, cx));
+    check(wait(|| crate::settings::hwnd().is_some_and(visible), 3000), "Settings opens");
+    let settings_hwnd = crate::settings::hwnd().unwrap_or_default();
+    check(info::foreground() != settings_hwnd, "Settings opened without the foreground (self-test)");
+    let probe = |ui: &Ui| ui.run(|cx| crate::settings::with_view(cx, |v, _| (v.can_save(), v.hotkey_errors())));
+    let (can_save, errors) = probe(&ui).unwrap_or((false, vec![("none".into(), "no view".into())]));
+    check(can_save && errors.is_empty(), &format!("the current settings are valid while sharing ({errors:?})"));
+    for (i, name) in ruya_core::settings::draft::SECTIONS.iter().enumerate() {
+        ui.run(move |cx| {
+            crate::settings::with_view(cx, |v, cx| {
+                v.section = i;
+                cx.notify();
+            })
+        });
+        std::thread::sleep(Duration::from_millis(150));
+        pause(&format!("settings {name}"));
+    }
+    check(unsafe { IsWindow(Some(settings_hwnd)).as_bool() }, "every section renders");
+    // A problem disables Save; fixing it enables it again.
+    ui.run(|cx| crate::settings::with_view(cx, |v, cx| v.edit(|d| d.set_hotkey("zoom", "Shift+Z"), cx)));
+    check(
+        probe(&ui).is_some_and(|(ok, e)| !ok && e.iter().any(|(id, m)| id == "zoom" && m == "Add Ctrl, Alt or Win")),
+        "Shift alone is refused",
+    );
+    // Save moves the draw hotkey to a new chord at once, while sharing.
+    let fresh = ruya_core::input::HotkeyChord::parse("Ctrl+Alt+F9").expect("a chord");
+    check(!ruya_win::input::is_taken(fresh), "Ctrl+Alt+F9 is free to begin with");
+    let old_draw = ui.run(|cx| ruya(cx).read(cx).settings.hotkeys.draw.clone());
+    ui.run(|cx| {
+        crate::settings::with_view(cx, |v, cx| {
+            v.edit(
+                |d| {
+                    d.set_hotkey("zoom", "Ctrl+1");
+                    d.set_hotkey("draw", "Ctrl+Alt+F9");
+                    d.zoom = 3.0;
+                },
+                cx,
+            )
+        })
+    });
+    check(probe(&ui).is_some_and(|(ok, _)| ok), "fixed, Save is enabled");
+    ui.run(|cx| crate::settings::with_window(cx, |v, window, cx| v.press_save(window, cx)));
+    check(wait(|| !unsafe { IsWindow(Some(settings_hwnd)).as_bool() }, 2000), "Save closes Settings");
+    let saved = ui.run(|cx| ruya(cx).read(cx).settings.clone());
+    check(saved.hotkeys.draw == "Ctrl+Alt+F9" && saved.zoom.level == 3.0, "Save applies the settings");
+    check(wait(|| ruya_win::input::is_taken(fresh), 2000), "the new draw chord is registered at once");
+    check(
+        wait(|| !ruya_win::input::is_taken(ruya_core::input::HotkeyChord::parse(&old_draw).expect("a chord")), 2000),
+        "the old one is let go",
+    );
+    ui.run(move |cx| {
+        ruya(cx).update(cx, |r, cx| {
+            let mut back = r.settings.clone();
+            back.hotkeys.draw = old_draw.clone();
+            back.zoom.level = 2.0;
+            r.save_settings(back, cx);
+        })
+    });
+    check(wait(|| !ruya_win::input::is_taken(fresh), 2000), "and back");
+
     // --- moving the panel remembers the spot (F1)
     let full = rect(panel);
     let spot = (wa.left + 100, wa.top + 100);

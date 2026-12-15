@@ -6,6 +6,7 @@
 //! sections fall back to defaults, then [`normalize`] repairs values out of range and
 //! [`HotkeyMigration::upgrade_defaults`] moves old default hotkeys.
 
+pub mod draft;
 mod json;
 mod migration;
 mod raw;

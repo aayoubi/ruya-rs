@@ -102,3 +102,20 @@ impl Drop for GlobalHotkeys {
         self.unregister_all();
     }
 }
+
+/// Whether another registration holds `chord` (C#: the Settings window's trial `GlobalHotkeys`):
+/// registers it for a moment on this thread and lets it go again. Ruya's own registrations count
+/// too, so ask only for chords Ruya doesn't hold.
+pub fn is_taken(chord: HotkeyChord) -> bool {
+    const PROBE: i32 = 0x7E02;
+    let mods = HOT_KEY_MODIFIERS(chord.modifiers.0) | MOD_NOREPEAT;
+    match unsafe { RegisterHotKey(None, PROBE, mods, chord.virtual_key) } {
+        Ok(()) => {
+            unsafe {
+                let _ = UnregisterHotKey(None, PROBE);
+            }
+            false
+        }
+        Err(e) => e.code() == ERROR_HOTKEY_ALREADY_REGISTERED.to_hresult(),
+    }
+}

@@ -1,7 +1,7 @@
 //! The Ruya look (F10; C#: `Tokens.Light.xaml`, `Tokens.Dark.xaml`): gpui-kit's theme follows
 //! Windows light/dark, then takes Ruya's surface, text and lavender accent colours.
 
-use gpui_kit::component::theme::Theme;
+use gpui_kit::component::theme::{Theme, ThemeTokens};
 use gpui_kit::*;
 
 fn hex(rgb: u32) -> Hsla {
@@ -43,4 +43,12 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
     t.accent_foreground = hex(text);
     t.list_hover = hover;
     t.danger = hex(error);
+    t.button_primary = hex(accent);
+    t.button_primary_hover = hex(accent).opacity(0.9);
+    t.button_primary_active = hex(accent).opacity(0.8);
+    t.button_primary_foreground = hex(on_accent);
+    t.slider_bar = hex(accent);
+    t.slider_thumb = hex(card);
+    // Components read the tokens, which gpui-kit derived from the colours before these edits.
+    t.tokens = ThemeTokens::from(&t.colors);
 }

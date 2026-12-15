@@ -243,6 +243,27 @@ pub fn run(ui: &Ui, check: &mut dyn FnMut(bool, &str)) {
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("draw", cx)));
     check(strokes().is_empty(), "Clear ink");
 
+    // --- Settings (G2): a hotkey box takes the chord pressed in it (Settings takes the foreground)
+    ui.run(|cx| crate::settings::open(Some(1), cx));
+    check(wait(|| crate::settings::hwnd().is_some_and(visible), 3000), "Settings opens on Shortcuts");
+    let settings = crate::settings::hwnd().unwrap_or_default();
+    std::thread::sleep(Duration::from_millis(600));
+    let s = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(settings) } as f32 / 96.0;
+    let r = rect(settings);
+    // The first box (Freeze / unfreeze): 505, 194 DIPs from the window's top-left (title bar included).
+    click(PointI::new(r.x + (505.0 * s) as i32, r.y + (194.0 * s) as i32));
+    hold(VK_CONTROL, true);
+    hold(VK_MENU, true);
+    key(VK_F8);
+    hold(VK_MENU, false);
+    hold(VK_CONTROL, false);
+    let typed = ui.run(|cx| crate::settings::with_view(cx, |v, _| v.hotkey("toggleFreeze")));
+    check(typed.as_deref() == Some("Ctrl+Alt+F8"), &format!("Ctrl+Alt+F8 in the box ({typed:?})"));
+    let before = ui.run(|cx| ruya(cx).read(cx).settings.hotkeys.toggle_freeze.clone());
+    ui.run(|cx| crate::settings::with_window(cx, |v, window, _| v.cancel(window)));
+    check(wait(|| !unsafe { IsWindow(Some(settings)).as_bool() }, 2000), "Cancel closes Settings");
+    check(ui.run(|cx| ruya(cx).read(cx).settings.hotkeys.toggle_freeze.clone()) == before, "and keeps the settings");
+
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.stop(cx)));
 }
 
