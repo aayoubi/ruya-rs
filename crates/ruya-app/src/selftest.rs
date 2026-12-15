@@ -228,6 +228,18 @@ fn run(demo: bool, input: bool, ui: Ui) {
     pause("ink");
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("inkColour.B", cx)));
     check(ui.run(|cx| ruya(cx).read(cx).settings.ink_color.clone()) == "#0A84FF", "B in draw mode picks blue ink");
+    // The ink colour picker (D2).
+    ui.run(crate::colour::open);
+    let picker = || crate::colour::hwnd().unwrap_or_default();
+    check(wait(|| visible(picker()), 2000), "the swatch opens the colour picker");
+    check(excluded(picker()), "the colour picker is excluded from capture as expected");
+    check(info::foreground() != picker(), "it did not take the foreground");
+    pause("colour");
+    check(wait(ctrl_z_free, 2000), "its hex box gets Ctrl+Z and the letters while it is open");
+    ui.run(|cx| crate::colour::choose("#34C759", cx));
+    check(ui.run(|cx| ruya(cx).read(cx).settings.ink_color.clone()) == "#34C759", "a preset sets the ink colour");
+    check(wait(|| crate::colour::hwnd().is_none(), 2000), "and closes the picker");
+    check(wait(|| !ctrl_z_free(), 2000), "drawing holds Ctrl+Z again");
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tool("draw", cx)));
     check(wait(|| click_through(ink), 2000), "draw off: the overlay lets clicks through");
     check(visible(ink), "and still shows the ink");

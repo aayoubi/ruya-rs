@@ -38,6 +38,8 @@ pub struct Ruya {
     ink_sent: Option<InkSpec>,
     /// Draw-mode keys (undo, redo, colour letters) are registered.
     draw_hotkeys: bool,
+    /// The ink colour picker is open (its hex box takes the draw-mode letters).
+    pub colour_picker_open: bool,
     follow: FollowMeController,
     follow_switch: async_channel::Receiver<SwitchItem>,
     /// What the presenter should know (a refusal, a closed window); cleared after a while.
@@ -122,6 +124,7 @@ impl Ruya {
             frame_sent: None,
             ink_sent: None,
             draw_hotkeys: false,
+            colour_picker_open: false,
             follow,
             follow_switch: follow_rx,
             notice: None,
@@ -473,6 +476,7 @@ impl Ruya {
             cx.defer(|cx| {
                 crate::list::close(cx);
                 crate::help::close(cx);
+                crate::colour::close(cx);
             });
         }
         cx.notify();
@@ -620,7 +624,7 @@ impl Ruya {
     /// Undo, redo and the colour letters belong to Ruya only while draw mode is on and no picker is
     /// open (C#: `SyncDrawHotkeys`); off, they reach the presented app again.
     pub fn sync_draw_hotkeys(&mut self) {
-        let want = DrawKeys::held(self.session.draw_on(), self.picking, false);
+        let want = DrawKeys::held(self.session.draw_on(), self.picking, self.colour_picker_open);
         if want == self.draw_hotkeys {
             return;
         }
@@ -670,6 +674,7 @@ impl Ruya {
             PlatformEvent::OutsideClick(_) => cx.defer(|cx| {
                 crate::list::close(cx);
                 crate::help::close(cx);
+                crate::colour::close(cx);
             }),
             PlatformEvent::Tracked { .. } => {}
             PlatformEvent::MouseDown(at) => {

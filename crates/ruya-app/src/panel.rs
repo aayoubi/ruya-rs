@@ -10,7 +10,6 @@ use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_fle
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ruya_core::geometry::{Display, PanelPlacement, PointI, RectI, SizeI, StripPlacement};
-use ruya_core::ink::InkPalette;
 use ruya_core::presentation::{PresentationState, StateToggle};
 use ruya_core::scenes::{SwitchItem, app_name, screen_choices};
 use ruya_session::Backend as _;
@@ -80,8 +79,6 @@ struct Panel {
     placed: Option<(PanelMode, RectI)>,
     /// Where the full panel was before it became the strip.
     full_rect: Option<RectI>,
-    /// The ink colour presets are open under the tools.
-    palette_open: bool,
     _observe: Subscription,
 }
 
@@ -287,21 +284,13 @@ impl Render for Panel {
             let m = model.clone();
             Button::new(id).xsmall().label(label).selected(on).tooltip(tip).on_click(move |_, _, cx| m.update(cx, |r, cx| r.tool(id, cx)))
         };
-        let this = cx.entity().downgrade();
         let swatch = Button::new("ink-swatch")
             .xsmall()
             .ghost()
             .child(div().size(px(14.)).rounded_full().border_1().border_color(theme.border).bg(hex_color(&ink_hex)))
             .tooltip("Ink colour")
-            .selected(self.palette_open)
-            .on_click(move |_, _, cx| {
-                if let Some(p) = this.upgrade() {
-                    p.update(cx, |p, cx| {
-                        p.palette_open = !p.palette_open;
-                        cx.notify();
-                    });
-                }
-            });
+            .selected(crate::colour::is_open())
+            .on_click(|_, _, cx| crate::colour::toggle(cx));
         let tools = h_flex()
             .flex_wrap()
             .gap_1()
@@ -314,30 +303,6 @@ impl Render for Panel {
             .when(can_fit, |d| {
                 d.child(tool("fitToWindow", "Fit", false, format!("Fit the region to the window under it ({})", keys.fit_to_window)))
             });
-        let palette = h_flex().gap_1().children(InkPalette::COLOURS.iter().enumerate().map(|(i, c)| {
-            let (m, hex, this) = (model.clone(), c.hex, cx.entity().downgrade());
-            let current = c.hex.eq_ignore_ascii_case(&ink_hex);
-            div()
-                .id(("ink", i))
-                .size(px(20.))
-                .rounded_full()
-                .border_2()
-                .border_color(if current { theme.foreground } else { theme.border })
-                .bg(hex_color(hex))
-                .cursor_pointer()
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{} ({})", c.name, c.key)).build(window, cx))
-                .on_click(move |_, _, cx| {
-                    m.update(cx, |r, cx| r.set_ink_color(hex, cx));
-                    if let Some(p) = this.upgrade() {
-                        p.update(cx, |p, cx| {
-                            p.palette_open = false;
-                            cx.notify();
-                        });
-                    }
-                })
-        }));
-        let show_palette = sharing && self.palette_open;
-
         let verb = if sharing { "Switch to" } else { "Share" };
         let mut share_row = h_flex()
             .gap_1()
@@ -467,7 +432,6 @@ impl Render for Panel {
             .gap(px(GAP))
             .child(header)
             .when(sharing, |d| d.child(states).child(tools))
-            .when(show_palette, |d| d.child(palette))
             .when(show_preview, |d| d.child(preview))
             .child(share_row)
             .when(show_scenes, |d| d.child(scene_row))
@@ -634,7 +598,6 @@ pub fn open(args: Args, cx: &mut App) {
                 content_height: None,
                 placed: None,
                 full_rect: None,
-                palette_open: false,
                 _observe: observe,
             }
         });
@@ -689,7 +652,7 @@ fn close_clicked(cx: &mut App) {
 }
 
 /// A `#RRGGBB` colour (red when it doesn't parse, as the ink default).
-fn hex_color(hex: &str) -> Hsla {
+pub(crate) fn hex_color(hex: &str) -> Hsla {
     let [r, g, b, a] = ruya_session::colors::to_rgba(hex, [1.0, 0.23, 0.19, 1.0]);
     Rgba { r, g, b, a }.into()
 }
