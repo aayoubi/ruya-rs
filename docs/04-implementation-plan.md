@@ -170,6 +170,13 @@ A toolkit-free state machine porting `PresentationSession`, `ShareTile`, `Sessio
   - the Follow me `switching` guard and `ForgetInput` after every switch (S5).
 - Port `SessionTests`, `SessionStarterTests`, `SceneResolverTests`, `FollowMeControllerTests`, `PreviewSessionTests`, `FrameFollowsWindowTests`.
 - **Exit:** session tests green on Linux with fakes, and on Windows with the real platform through `ruya-cli`.
+- **Status (2026-12-15):** done for single shares (region or window); tiled shares stay with M8. Notes:
+  - `Session<B: Backend>` holds the state machine; `B` is `win::WinBackend` (WGC, render loop, output window, preview tap, window watch) or `fake::FakeBackend` (a pretend desktop the tests drive). The session is used from one pumping thread; signals from other threads (capture ended, window moved or minimised, output closed) are queued and handled in `process_inputs()`, after the session's waker fires. Each source and watch carries a tag, so a late signal from an old target is ignored (C#'s `ReferenceEquals(_source, source)` checks).
+  - Changes come out as `SessionEvent`s through `take_events()` instead of C# events. Follow me hears about switches through `on_session_event` (`TargetSwitched` forgets the input); `on_activated_after` takes the input time that the platform thread sends with each foreground event.
+  - The overlay builder and its effect state are shared with the render thread through `Arc`s and atomics (C# locks). C#'s nested-switch crash can't happen here: the controller's `switching` guard is kept, and a test re-enters it 20 times during one switch.
+  - `ruya-cli` now runs on the session: `--share-region X,Y,W,H | --share-window TITLE`, with `region …`, `window …`, `follow` and `show` commands on stdin.
+  - The Windows backend shows black (or white) for every placeholder kind until M6. Starting a tiled share returns an error until M8.
+  - Parity: 54 of 64 tests in the ported App test classes; deferred are 4 tiled `SessionStarter` tests (M8), the video placeholder test (M6), the hook-connected Follow me test and the 4 `FrameFollowsWindow` tests (presenter frame overlays, M5).
 
 ### M5 — App shell: daily-driver alpha (4–5 wks)
 `ruya-app` on gpui-kit:

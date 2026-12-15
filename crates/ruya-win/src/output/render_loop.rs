@@ -139,6 +139,15 @@ impl RenderLoop {
         self.shared.wake();
     }
 
+    /// Requests a redraw from any thread, without holding the loop.
+    pub fn redraw_handle(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let shared = self.shared.clone();
+        Arc::new(move || {
+            shared.redraw.store(true, Ordering::SeqCst);
+            shared.wake();
+        })
+    }
+
     pub fn on_rendered(&self, sink: Option<RenderedSink>) {
         *self.shared.rendered.lock().unwrap() = sink;
     }

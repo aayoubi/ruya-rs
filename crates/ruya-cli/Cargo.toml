@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 ruya-core.workspace = true
+ruya-session.workspace = true
 ruya-win.workspace = true
 windows.workspace = true
 

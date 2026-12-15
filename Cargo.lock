@@ -5948,6 +5948,7 @@ name = "ruya-cli"
 version = "0.1.0"
 dependencies = [
  "ruya-core",
+ "ruya-session",
  "ruya-win",
  "windows 0.62.2",
 ]
@@ -5965,7 +5966,10 @@ dependencies = [
 name = "ruya-session"
 version = "0.1.0"
 dependencies = [
+ "rstest",
  "ruya-core",
+ "ruya-win",
+ "windows 0.62.2",
 ]
 
 [[package]]

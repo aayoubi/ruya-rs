@@ -9,5 +9,12 @@ publish.workspace = true
 [dependencies]
 ruya-core.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+ruya-win.workspace = true
+windows.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
 [lints]
 workspace = true

@@ -10,7 +10,7 @@ CARGO := $(ENV) cargo xwin
 BIN := $(CARGO_TARGET_DIR)/$(TARGET)/debug
 # Crates that build and test on Linux (no Windows, no UI toolkit).
 PORTABLE := -p ruya-core -p ruya-session
-WINDOWS := -p ruya-win -p ruya-app -p ruya-cli
+WINDOWS := -p ruya-win -p ruya-session -p ruya-app -p ruya-cli
 GPUI_D3D11 := gpui_renderer_d3d11-0.3.0
 SHADERS := shaders/$(GPUI_D3D11)
 CSHARP ?= ../guckloch
@@ -97,9 +97,20 @@ WIN_PORTED := CompositorTests RenderLoopTests PreviewTapTargetTests OffscreenCap
   GlobalHotkeysTests LowLevelHooksTests WindowTrackerTests ForegroundWatcherTests WindowEnumeratorTests CaptureExclusionTests \
   --later PreviewTapTargetTests.TiledLoop_FeedsThePreview
 
+APP_PORTED := SessionTests SessionOverlayTests SessionStarterTests SceneResolverTests FollowMeControllerTests PreviewSessionTests FrameFollowsWindowTests \
+  --later SessionTests.Session_VideoPlaceholder_WithWindowTracking_StillDetectsClose \
+  --later SessionStarterTests.TryTile_Two_StartsTiled --later SessionStarterTests.TryTile_NoneAliveWhileTiled_GoesCovered \
+  --later SessionStarterTests.TrySwitchTo_FromTiled_RemembersEachCrop --later SessionStarterTests.TryTile_RestoresRememberedCrops \
+  --later FollowMeControllerTests.Controller_Connected_HookClickThenWatcherActivation_SwitchesToTheTickedWindow \
+  --later FrameFollowsWindowTests.WindowShare_AnotherAppInFront_CoversTheFrame_AndBringingTheAppBackShowsIt \
+  --later FrameFollowsWindowTests.AlwaysOnTopApp_ItsFrameIsTopmostToo_AndAnotherAlwaysOnTopAppInFrontCoversIt \
+  --later FrameFollowsWindowTests.RegionShare_FrameStaysOnTop \
+  --later FrameFollowsWindowTests.SwitchingTheSharedWindow_MovesTheOverlaysToTheNewWindow_AndARegionPutsThemBackOnTop
+
 parity:
 	tools/test-parity.py $(CSHARP)/tests/Ruya.Core.Tests crates/ruya-core
 	tools/test-parity.py $(CSHARP)/tests/Ruya.Windows.Tests crates/ruya-win $(WIN_PORTED)
+	tools/test-parity.py $(CSHARP)/tests/Ruya.App.Tests crates/ruya-session $(APP_PORTED)
 
 # Rust loads and saves every input fixture; the C# app must read each result back unchanged.
 fixtures-verify:
