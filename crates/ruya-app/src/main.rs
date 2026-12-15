@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod args;
+mod help;
 mod hwnd;
 mod list;
 mod logging;
@@ -79,7 +80,7 @@ fn main() {
             Err(e) => tracing::error!("tray icon not created: {e}"),
         }
 
-        let ruya = model::Ruya::init(cx);
+        let ruya = model::Ruya::init(args.self_test, cx);
         panel::open(args.clone(), cx);
         if let Some(rx) = show_requests {
             cx.spawn(async move |cx| {

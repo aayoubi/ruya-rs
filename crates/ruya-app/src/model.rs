@@ -8,7 +8,7 @@ use gpui_kit::*;
 use ruya_core::geometry::{CropInsets, RectI, WindowFit};
 use ruya_core::input::HotkeyChord;
 use ruya_core::presentation::{PresentationState, StateToggle};
-use ruya_core::scenes::{NowSharing, QuickSwitch, SwitchItem, app_name};
+use ruya_core::scenes::{NowSharing, QuickSwitch, SceneList, SwitchItem, app_name};
 use ruya_core::settings::{AppSettings, SettingsStore};
 use ruya_core::window::WindowId;
 use ruya_session::win::WinBackend;
@@ -17,6 +17,8 @@ use ruya_win::graphics::Gpu;
 use ruya_win::input::HotkeyRegistration;
 use ruya_win::output::PreviewFrame;
 use ruya_win::platform::{Platform, PlatformCommand, PlatformEvent};
+
+use crate::panel::PanelMode;
 
 /// How long a notice stays on the panel.
 const NOTICE_FOR: Duration = Duration::from_secs(8);
@@ -34,6 +36,10 @@ pub struct Ruya {
     notice_seq: u64,
     /// A picker is open: the panel is out of the way and the hotkeys that open things are inert.
     pub picking: bool,
+    /// How the panel showed before the picker opened; it returns to that after (C#: `PanelShowGate`).
+    pub mode_before_pick: Option<PanelMode>,
+    /// How the control panel is showing.
+    pub panel_mode: PanelMode,
     /// The latest audience preview (a background thread delivers it), and a count of them.
     pub preview: Option<PreviewFrame>,
     pub preview_seq: usize,
@@ -51,8 +57,10 @@ pub fn ruya(cx: &App) -> Entity<Ruya> {
 
 impl Ruya {
     /// Builds the app state and starts listening to the session, the platform and the preview.
-    pub fn init(cx: &mut App) -> Entity<Ruya> {
-        let (settings, store) = load_settings();
+    /// `throwaway`: settings start as defaults and are kept in a temporary file, never the
+    /// presenter's (the self-test shares and moves things, which would be saved).
+    pub fn init(throwaway: bool, cx: &mut App) -> Entity<Ruya> {
+        let (settings, store) = if throwaway { throwaway_settings() } else { load_settings() };
         tracing::info!("settings loaded");
         let (preview_tx, preview_rx) = async_channel::bounded::<PreviewFrame>(1);
         let gpu = match Gpu::new() {
@@ -99,6 +107,8 @@ impl Ruya {
             notice: None,
             notice_seq: 0,
             picking: false,
+            mode_before_pick: None,
+            panel_mode: PanelMode::Hidden,
             preview: None,
             preview_seq: 0,
             sharing_hotkeys: false,
@@ -175,11 +185,20 @@ impl Ruya {
         self.session.is_active()
     }
 
+    pub fn is_tiled_share(&self) -> bool {
+        self.session.is_tiled()
+    }
+
     // ---- notices ----
 
     pub fn notify(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         let text = text.into();
         tracing::info!(notice = %text);
+        if self.panel_mode != PanelMode::Full
+            && let Some(t) = crate::tray()
+        {
+            t.notify("Ruya", &text); // the panel isn't there to show it
+        }
         self.notice = Some(text);
         self.notice_seq += 1;
         let seq = self.notice_seq;
@@ -218,6 +237,9 @@ impl Ruya {
                     self.preview = None;
                     self.preview_seq += 1;
                     self.sync_sharing_hotkeys();
+                    if self.panel_mode == PanelMode::Strip {
+                        self.set_panel_mode(PanelMode::Full, cx); // stopping reopens the full panel
+                    }
                 }
                 _ => {}
             }
@@ -314,13 +336,25 @@ impl Ruya {
         self.pump(cx);
     }
 
-    /// The panel is visible: it wants the audience preview (unless Settings turned it off).
-    pub fn set_panel_visible(&mut self, visible: bool) {
-        self.session.set_preview_enabled(visible && !self.settings.hide_audience_preview);
-        if !visible {
+    /// Shows the panel in full, as the strip, or not at all. The strip is only for sharing; the
+    /// audience preview runs only while the full panel shows.
+    pub fn set_panel_mode(&mut self, mode: PanelMode, cx: &mut Context<Self>) {
+        let mode = if mode == PanelMode::Strip && !self.is_sharing() { PanelMode::Hidden } else { mode };
+        if mode == self.panel_mode {
+            return;
+        }
+        self.panel_mode = mode;
+        let full = mode == PanelMode::Full;
+        self.session.set_preview_enabled(full && !self.settings.hide_audience_preview);
+        if !full {
             self.preview = None;
             self.preview_seq += 1;
+            cx.defer(|cx| {
+                crate::list::close(cx);
+                crate::help::close(cx);
+            });
         }
+        cx.notify();
     }
 
     /// Region shares take the bounds of the presented window (C#: `FitToWindow`).
@@ -352,6 +386,31 @@ impl Ruya {
         }
     }
 
+    /// The saved scene that matches what is shared now, if any (its chip shows selected).
+    pub fn active_scene(&self) -> Option<usize> {
+        let now = scene_resolver::from_target(self.session.backend(), self.session.target()?)?;
+        self.settings.scenes.iter().position(|s| s.same_target(&now))
+    }
+
+    /// Remembers what is shared now as a scene, replacing one with the same target (C#: `SaveScene`).
+    pub fn save_scene(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.session.target().cloned() else { return };
+        if matches!(target, CaptureTarget::Tiled(_)) {
+            self.notify("Scenes can't hold tiled windows: share one window or a region to save a scene.", cx);
+            return;
+        }
+        let Some(scene) = scene_resolver::from_target(self.session.backend(), &target) else { return };
+        let after = SceneList::add(&self.settings.scenes, scene.clone());
+        if !after.iter().any(|s| s.same_target(&scene)) {
+            self.notify(format!("You already have {} scenes. Remove one in Settings first.", SceneList::MAX), cx);
+            return;
+        }
+        self.settings.scenes = after;
+        self.save();
+        self.refresh_scene_hotkeys();
+        cx.notify();
+    }
+
     /// Ticks or unticks a window or screen for quick switching (A6).
     pub fn toggle_quick(&mut self, item: SwitchItem, cx: &mut Context<Self>) {
         self.quick.toggle(item);
@@ -360,7 +419,11 @@ impl Ruya {
 
     // ---- settings ----
 
-    fn save(&self) {
+    pub fn settings_path(&self) -> Option<std::path::PathBuf> {
+        self.store.as_ref().map(|s| s.path().to_path_buf())
+    }
+
+    pub fn save(&self) {
         if let Some(store) = &self.store
             && let Err(e) = store.save(&self.settings)
         {
@@ -386,6 +449,19 @@ impl Ruya {
         }
     }
 
+    /// `Alt+Shift+1…9` follow the saved scenes while sharing.
+    fn refresh_scene_hotkeys(&mut self) {
+        if !self.sharing_hotkeys {
+            return;
+        }
+        for i in 0..SceneList::MAX {
+            self.send(PlatformCommand::UnregisterHotkey(format!("scene{i}")));
+        }
+        for i in 0..self.settings.scenes.len().min(SceneList::MAX) {
+            self.register(&format!("scene{i}"), &format!("Alt+Shift+{}", i + 1));
+        }
+    }
+
     /// The state hotkeys belong to Ruya only while sharing.
     fn sync_sharing_hotkeys(&mut self) {
         let want = self.session.is_active();
@@ -407,8 +483,10 @@ impl Ruya {
         .into_iter()
         .map(|(id, text)| (id.to_string(), text))
         .collect();
-        for i in 0..self.settings.scenes.len().min(9) {
-            chords.push((format!("scene{i}"), format!("Alt+Shift+{}", i + 1)));
+        for i in 0..SceneList::MAX {
+            if !want || i < self.settings.scenes.len() {
+                chords.push((format!("scene{i}"), format!("Alt+Shift+{}", i + 1)));
+            }
         }
         for (id, text) in chords {
             if want {
@@ -440,7 +518,10 @@ impl Ruya {
                     self.notify(e, cx);
                 }
             }
-            PlatformEvent::OutsideClick(_) => cx.defer(crate::list::close),
+            PlatformEvent::OutsideClick(_) => cx.defer(|cx| {
+                crate::list::close(cx);
+                crate::help::close(cx);
+            }),
             PlatformEvent::Tracked { .. } => {}
         }
     }
@@ -476,7 +557,9 @@ impl Ruya {
             "redact" => self.session.toggle_redact(),
             "fitToWindow" => self.fit_to_window(cx),
             "showPanel" => {
-                if !self.picking {
+                if self.picking {
+                    self.mode_before_pick = Some(PanelMode::Full); // shown once the picker closes
+                } else {
                     cx.defer(crate::panel::toggle);
                 }
             }
@@ -489,6 +572,12 @@ impl Ruya {
         self.pump(cx);
         cx.notify();
     }
+}
+
+fn throwaway_settings() -> (AppSettings, Option<SettingsStore>) {
+    let path = std::env::temp_dir().join(format!("ruya-selftest-{}", std::process::id())).join("settings.json");
+    tracing::info!(path = %path.display(), "throwaway settings");
+    (AppSettings::default(), Some(SettingsStore::new(path)))
 }
 
 fn load_settings() -> (AppSettings, Option<SettingsStore>) {

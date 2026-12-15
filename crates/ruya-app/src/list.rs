@@ -12,7 +12,7 @@ use gpui_kit::*;
 use ruya_core::scenes::{SwitchItem, screen_choices, window_choices};
 use ruya_session::Backend as _;
 use ruya_win::platform::PlatformCommand;
-use ruya_win::windowing::{enumerator, exclusion, info, presenter};
+use ruya_win::windowing::{enumerator, exclusion, presenter};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -141,7 +141,9 @@ pub fn toggle(cx: &mut App) {
 pub fn close(cx: &mut App) {
     let Some(h) = hwnd() else { return };
     LIST.store(0, Ordering::SeqCst);
-    ruya(cx).read(cx).send(PlatformCommand::WatchOutsideClicks(Vec::new()));
+    if !crate::help::is_open() {
+        ruya(cx).read(cx).send(PlatformCommand::WatchOutsideClicks(Vec::new()));
+    }
     outside_app(cx, move || unsafe {
         let _ = PostMessageW(Some(h), WM_CLOSE, Default::default(), Default::default());
     });
@@ -149,13 +151,14 @@ pub fn close(cx: &mut App) {
 
 pub fn open(cx: &mut App) {
     let Some(panel) = crate::panel::hwnd() else { return };
+    crate::help::close(cx); // one popup at a time
     let model = ruya(cx);
     let count = rows(model.read(cx)).len().clamp(1, MAX_ROWS);
     let height = 12.0 + 24.0 + ROW * count as f32 + 2.0;
     let options = WindowOptions {
         kind: WindowKind::PopUp,
         focus: false,
-        show: true,
+        show: false, // placed first, then shown
         titlebar: None,
         is_resizable: false,
         is_minimizable: false,
@@ -186,15 +189,12 @@ pub fn open(cx: &mut App) {
 
 /// Above the panel, right edges aligned; to its left when there is no room above.
 fn place_beside_panel(h: HWND, panel: HWND, w: i32, hgt: i32, gap: i32) {
-    let p = info::rect(panel);
+    let p = enumerator::frame_bounds(panel);
     let wa = unsafe {
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(MonitorFromWindow(panel, MONITOR_DEFAULTTONEAREST), &mut mi);
         mi.rcWork
     };
-    let (x, y) =
-        if p.top - gap - hgt >= wa.top { (p.right - w, p.top - gap - hgt) } else { (p.left - gap - w, (p.bottom - hgt).max(wa.top)) };
-    unsafe {
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), x, y, w, hgt, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
+    let (x, y) = if p.y - gap - hgt >= wa.top { (p.right() - w, p.y - gap - hgt) } else { (p.x - gap - w, (p.bottom() - hgt).max(wa.top)) };
+    crate::hwnd::place_visible(h, (x, y, w, hgt), crate::hwnd::invisible_border(panel));
 }

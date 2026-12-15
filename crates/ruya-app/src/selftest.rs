@@ -7,15 +7,17 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use ruya_core::geometry::RectI;
+use ruya_core::geometry::{PointI, RectI};
 use ruya_core::presentation::PresentationState;
 use ruya_core::scenes::SwitchItem;
 use ruya_session::Backend as _;
 use ruya_win::windowing::{exclusion, info, presenter};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::model::ruya;
+use crate::panel::PanelMode;
 
 type Job = Box<dyn FnOnce(&mut App) + Send>;
 
@@ -69,9 +71,33 @@ fn pause(at: &str) {
     }
 }
 
+/// The visible rectangle (without the invisible resize border).
+fn rect(h: HWND) -> RectI {
+    ruya_win::windowing::enumerator::frame_bounds(h)
+}
+
+/// What a drag does, without the mouse: the window moves, then its move loop ends. First waits
+/// until the window has settled (a layout change may still be placing it).
+fn move_and_drop(h: HWND, x: i32, y: i32) {
+    let mut last = rect(h);
+    let mut still = 0;
+    while still < 5 {
+        std::thread::sleep(Duration::from_millis(60));
+        let now = rect(h);
+        still = if now == last { still + 1 } else { 0 };
+        last = now;
+    }
+    unsafe {
+        let w = info::rect(h);
+        let (dx, dy) = (last.x - w.left, last.y - w.top); // the invisible border
+        let _ = SetWindowPos(h, None, x - dx, y - dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SendMessageW(h, WM_EXITSIZEMOVE, None, None);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+}
+
 fn height(h: HWND) -> i32 {
-    let r = info::rect(h);
-    r.bottom - r.top
+    rect(h).height
 }
 
 fn run(demo: bool, ui: Ui) {
@@ -92,16 +118,26 @@ fn run(demo: bool, ui: Ui) {
     check(presenter::is_non_activating(panel), "panel is non-activating");
     check(info::foreground() != panel, "showing the panel left the foreground alone");
     check(excluded(panel), &format!("panel capture exclusion as expected (affinity {:#x}, demo {demo})", exclusion::affinity(panel)));
-    let r = info::rect(panel);
+    std::thread::sleep(Duration::from_millis(300));
+    let r = rect(panel);
     let mut wa = RECT::default();
     unsafe {
         let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
     }
-    check(r.right <= wa.right && r.bottom <= wa.bottom && r.right > wa.right - 500, "panel sits bottom-right in the work area");
+    let m = ruya_core::geometry::PanelPlacement::MARGIN;
+    check(
+        r.right() == wa.right - m && r.bottom() == wa.bottom - m,
+        &format!("panel sits bottom-right in the work area ({r:?}, work area right {} bottom {})", wa.right, wa.bottom),
+    );
     check(crate::tray().is_some(), "tray icon created");
     let log_ok = std::fs::read_dir(crate::logging::log_dir()).map(|d| d.count() > 0).unwrap_or(false);
     check(log_ok, "log file written");
     let idle_height = height(panel);
+    let settings = ui.run(|cx| ruya(cx).read(cx).settings_path());
+    check(
+        settings.as_ref().is_some_and(|p| p.to_string_lossy().contains("ruya-selftest")),
+        &format!("the self-test keeps its settings apart ({settings:?})"),
+    );
 
     // --- sharing a region (A1, F1)
     let primary = ui.run(|cx| ruya(cx).read(cx).session.backend().monitors()[0].bounds);
@@ -123,6 +159,8 @@ fn run(demo: bool, ui: Ui) {
     check(preview, "the panel gets audience previews");
     check(info::foreground() == before || before.is_invalid(), "starting a share left the foreground alone");
 
+    let sharing_height = height(panel);
+
     // --- presentation states (A3)
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Frozen, cx)));
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Frozen, "Frozen");
@@ -130,6 +168,23 @@ fn run(demo: bool, ui: Ui) {
     check(tip == "Ruya – Frozen", &format!("the tray tooltip follows ({tip:?})"));
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Live, cx)));
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Live, "back to Live");
+
+    // --- scenes (F2)
+    let before_scene = height(panel);
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.save_scene(cx)));
+    let (count, active, name) = ui.run(|cx| {
+        let r = ruya(cx).read(cx);
+        (r.settings.scenes.len(), r.active_scene(), r.settings.scenes.first().map(|s| s.name.clone()))
+    });
+    check(count == 1 && active == Some(0), &format!("Save scene keeps what is shared ({count} scene, active {active:?}, {name:?})"));
+    check(wait(|| height(panel) >= before_scene, 2000), "its chip shows");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.save_scene(cx)));
+    check(ui.run(|cx| ruya(cx).read(cx).settings.scenes.len()) == 1, "saving the same target again replaces it");
+    ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.share_screen(primary, cx)));
+    check(ui.run(|cx| ruya(cx).read(cx).active_scene()).is_none(), "sharing something else leaves no scene active");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.activate_scene(0, cx)));
+    let back = ui.run(|cx| ruya(cx).read(cx).session.target().cloned());
+    check(matches!(back, Some(ruya_session::CaptureTarget::Region(t)) if t.region == region), "its chip shares the scene again");
 
     // --- the window list (A6)
     ui.run(crate::list::open);
@@ -162,6 +217,55 @@ fn run(demo: bool, ui: Ui) {
     ui.run(crate::list::close);
     check(wait(|| !visible(list), 3000), "the window list closes");
 
+    // --- the cheatsheet (F4)
+    ui.run(crate::help::open);
+    check(wait(|| crate::help::hwnd().is_some_and(visible), 3000), "? opens the cheatsheet");
+    let help = crate::help::hwnd().unwrap_or_default();
+    check(wait(|| presenter::is_non_activating(help), 2000), "the cheatsheet is non-activating");
+    check(excluded(help), "the cheatsheet is excluded from capture as expected");
+    check(info::foreground() != help, "the cheatsheet did not take the foreground");
+    check(wait(|| rect(help).right() <= rect(panel).x, 2000), &format!("it sits left of the panel ({:?} | {:?})", rect(help), rect(panel)));
+    pause("cheatsheet");
+    ui.run(crate::list::open);
+    check(wait(|| !visible(help), 2000), "opening the window list closes the cheatsheet");
+    ui.run(crate::list::close);
+
+    // --- moving the panel remembers the spot (F1)
+    let full = rect(panel);
+    let spot = (wa.left + 100, wa.top + 100);
+    move_and_drop(panel, spot.0, spot.1);
+    let saved = ui.run(|cx| ruya(cx).read(cx).settings.panel_position);
+    check(saved == Some(PointI::new(spot.0, spot.1)), &format!("a moved panel saves its spot ({saved:?})"));
+    check(wait(|| rect(panel).top_left() == PointI::new(spot.0, spot.1), 2000), "and stays there");
+
+    // --- the strip (F5) and Win+Alt+Q (F6)
+    ui.run(|cx| crate::panel::set_mode(PanelMode::Strip, cx)); // ✕ while sharing
+    let monitor_right = |h: HWND| unsafe {
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+        mi.rcWork.right
+    };
+    check(
+        wait(|| rect(panel).width < full.width / 3, 2000),
+        &format!("✕ while sharing shrinks the panel to the strip ({:?})", rect(panel)),
+    );
+    check(rect(panel).right() == monitor_right(panel), "the strip is flush with the right edge");
+    check(!ui.run(|cx| ruya(cx).read(cx).session.preview_enabled()), "the strip stops the audience preview");
+    check(info::foreground() != panel, "the strip left the foreground alone");
+    pause("strip");
+    let strip = rect(panel);
+    move_and_drop(panel, strip.x - 200, strip.y - 120);
+    let top = ui.run(|cx| ruya(cx).read(cx).settings.strip_top);
+    check(top == Some(strip.y - 120), &format!("a dragged strip saves its height ({top:?})"));
+    check(wait(|| rect(panel).right() == monitor_right(panel) && rect(panel).y == strip.y - 120, 2000), "and snaps back to the edge");
+    ui.run(crate::panel::toggle);
+    check(wait(|| rect(panel).width == full.width, 2000), "Win+Alt+Q opens the strip in full");
+    check(rect(panel).top_left() == PointI::new(spot.0, spot.1), "where the panel was");
+    ui.run(crate::panel::toggle);
+    check(wait(|| rect(panel).width < full.width / 3, 2000), "Win+Alt+Q tucks it back to the strip while sharing");
+    ui.run(crate::panel::show);
+    check(wait(|| rect(panel).width == full.width, 2000), "the panel opens in full again");
+
     // --- hiding and showing the panel (F6)
     ui.run(crate::panel::hide);
     check(wait(|| !visible(panel), 2000), "the panel hides");
@@ -170,12 +274,22 @@ fn run(demo: bool, ui: Ui) {
     ui.run(crate::panel::show);
     check(wait(|| visible(panel), 2000), "the panel shows again");
     check(info::foreground() != panel, "showing it again left the foreground alone");
+    ui.run(|cx| crate::panel::set_mode(PanelMode::Strip, cx));
+    check(wait(|| rect(panel).width < full.width / 3, 2000), "back to the strip before stopping");
 
     // --- stopping
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.stop(cx)));
     check(!ui.run(|cx| ruya(cx).read(cx).is_sharing()), "Stop sharing stops");
     check(wait(|| !unsafe { IsWindow(Some(out)).as_bool() }, 3000), "the Sharing Region window is gone");
-    check(wait(|| height(panel) == idle_height, 3000), "the panel shrinks back");
+    check(wait(|| rect(panel).width == full.width, 3000), "stopping reopens the full panel");
+    check(
+        wait(|| height(panel) < sharing_height, 3000),
+        &format!("the panel drops its sharing rows ({sharing_height} → {})", height(panel)),
+    );
+    ui.run(crate::panel::toggle);
+    check(wait(|| !visible(panel), 2000), "Win+Alt+Q hides the idle panel");
+    ui.run(crate::panel::toggle);
+    check(wait(|| visible(panel), 2000), "and shows it again");
     check(info::foreground() == before || before.is_invalid(), "the foreground window is unchanged");
 
     println!("RESULT: {}", if fails == 0 { "ALL PASS".to_string() } else { format!("{fails} FAIL") });

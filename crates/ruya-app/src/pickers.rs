@@ -14,6 +14,7 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, HWND_TOPMOST, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos};
 
 use crate::model::ruya;
+use crate::panel::PanelMode;
 
 /// A drag shorter than this (physical px) is a click, not a selection.
 const MIN_SIZE: i32 = 16;
@@ -100,13 +101,14 @@ impl Pick {
             let r = ruya(cx);
             r.update(cx, |r, cx| {
                 r.picking = false;
+                let back = r.mode_before_pick.take().unwrap_or(PanelMode::Full);
+                r.set_panel_mode(back, cx);
                 match result {
                     Some(Picked::Region(region)) => r.share_region(region, cx),
                     Some(Picked::Window(w, insets)) => r.share_window(w, insets, cx),
                     None => {}
                 }
             });
-            crate::panel::show(cx);
         });
     }
 
@@ -256,8 +258,11 @@ pub fn open(kind: Kind, cx: &mut App) {
     if r.read(cx).picking {
         return;
     }
-    r.update(cx, |r, _| r.picking = true);
-    crate::panel::hide(cx);
+    r.update(cx, |r, cx| {
+        r.picking = true;
+        r.mode_before_pick = Some(r.panel_mode);
+        r.set_panel_mode(PanelMode::Hidden, cx);
+    });
     let own: HashSet<WindowId> = ruya_win::windowing::info::own_windows().into_iter().map(enumerator::id).collect();
     let pick = cx.new(|_| Pick {
         kind,
