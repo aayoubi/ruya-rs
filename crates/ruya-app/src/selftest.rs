@@ -7,10 +7,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use ruya_core::geometry::{PointI, RectI};
+use ruya_core::geometry::{PointI, RectI, TileLayout};
 use ruya_core::presentation::PresentationState;
-use ruya_core::scenes::SwitchItem;
+use ruya_core::scenes::{SwitchItem, TileButton, TilePicks};
 use ruya_session::Backend as _;
+use ruya_win::windowing::probe::ProbeWindows;
 use ruya_win::windowing::{exclusion, info, presenter};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
@@ -95,6 +96,10 @@ fn ctrl_z_free() -> bool {
 }
 
 /// The window rectangle (layered windows have no invisible border).
+fn hwnd_of(w: ruya_core::window::WindowId) -> HWND {
+    ruya_win::windowing::enumerator::hwnd(w)
+}
+
 fn win_rect(h: HWND) -> RectI {
     let r = info::rect(h);
     RectI::from_edges(r.left, r.top, r.right, r.bottom)
@@ -462,6 +467,66 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(info::foreground() != panel, "showing it again left the foreground alone");
     ui.run(|cx| crate::panel::set_mode(PanelMode::Strip, cx));
     check(wait(|| rect(panel).width < full.width / 3, 2000), "back to the strip before stopping");
+
+    // --- tiling (A7)
+    ui.run(|cx| crate::panel::set_mode(PanelMode::Full, cx)); // the full panel gets previews
+    let probes = ProbeWindows::open(&[
+        (0x0000AA, RectI::new(wa.left + 60, wa.top + 60, 320, 240)),
+        (0x00AA00, RectI::new(wa.left + 420, wa.top + 60, 320, 240)),
+    ]);
+    check(probes.is_ok(), &format!("two probe windows open ({:?})", probes.as_ref().err()));
+    if let Ok(p) = &probes {
+        let (a, b) = (p.windows()[0], p.windows()[1]);
+        let front = info::foreground();
+        check(front != hwnd_of(a) && front != hwnd_of(b), "the probe windows didn't take the foreground");
+        ui.run(move |cx| {
+            ruya(cx).update(cx, |r, cx| {
+                r.toggle_quick(SwitchItem::Window(a), cx);
+                r.toggle_quick(SwitchItem::Window(b), cx);
+            })
+        });
+        let button = ui.run(|cx| TilePicks::button(TilePicks::windows(ruya(cx).read(cx).quick.items()).len()));
+        check(button == TileButton::Enabled, &format!("two ticked windows offer Tile ({button:?})"));
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tile_ticked(cx)));
+        let (tiled, line, same_output, chip) = ui.run(move |cx| {
+            let r = ruya(cx).read(cx);
+            (r.is_tiled_share(), r.sharing_line(), r.session.output_id() == output, r.tiles.windows() == [a, b])
+        });
+        check(tiled, "Tile shares them side by side");
+        check(line.as_deref() == Some("Tiled · 2 windows"), &format!("the sharing line says so ({line:?})"));
+        check(same_output, "on the same Sharing Region window");
+        check(chip, "the Tiled chip holds them");
+        let cells = TileLayout::cells(2, TileLayout::CANVAS, TileLayout::GAP);
+        let cells = [cells[0], cells[1]]; // Copy: read again on each try
+        let seen = || {
+            ui.run(move |cx| {
+                ruya(cx).read(cx).preview.as_ref().map(|f| {
+                    let at = |c: RectI| {
+                        let x = (c.x + c.width / 2) as u64 * f.width as u64 / TileLayout::CANVAS.width as u64;
+                        let y = (c.y + c.height / 2) as u64 * f.height as u64 / TileLayout::CANVAS.height as u64;
+                        f.pixel(x as u32, y as u32)
+                    };
+                    [at(cells[0]), at(cells[1])]
+                })
+            })
+        };
+        check(
+            wait(|| seen() == Some([0xFF0000AA, 0xFF00AA00]), 3000),
+            &format!("the audience sees each window in its cell ({:08X?})", seen()),
+        );
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(b), cx)));
+        let (tiled, target, same_output) = ui.run(move |cx| {
+            let r = ruya(cx).read(cx);
+            (r.is_tiled_share(), r.session.target().and_then(|t| t.hwnd()), r.session.output_id() == output)
+        });
+        check(!tiled && target == Some(a), &format!("unticking one shares the other alone ({target:?})"));
+        check(same_output, "still on the same Sharing Region window");
+        ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(a), cx)));
+        check(info::foreground() == before || before.is_invalid(), "tiling left the foreground alone");
+    }
+    drop(probes);
+    ui.run(|cx| crate::panel::set_mode(PanelMode::Strip, cx));
+    check(wait(|| rect(panel).width < full.width / 3, 2000), "back to the strip");
 
     // --- stopping
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.stop(cx)));

@@ -9,7 +9,7 @@ use ruya_core::geometry::{CropInsets, RectI, WindowFit};
 use ruya_core::ink::{InkPalette, InkTool};
 use ruya_core::input::{DrawKeys, HotkeyChord};
 use ruya_core::presentation::{PresentationState, StateToggle};
-use ruya_core::scenes::{NowSharing, QuickSwitch, SceneList, SwitchItem, app_name};
+use ruya_core::scenes::{NowSharing, QuickSwitch, SceneList, SwitchItem, TileButton, TilePicks, TileSet, app_name};
 use ruya_core::settings::{AppSettings, SettingsStore};
 use ruya_core::window::WindowId;
 use ruya_session::win::WinBackend;
@@ -30,6 +30,8 @@ pub struct Ruya {
     pub settings: AppSettings,
     store: Option<SettingsStore>,
     pub quick: QuickSwitch,
+    /// The windows to tile, in tick order; kept while Ruya runs and shown as the "Tiled" chip.
+    pub tiles: TileSet,
     platform: Option<Platform>,
     /// The presenter-only overlays (the frame), on their own thread.
     overlays: Option<Overlays>,
@@ -119,6 +121,7 @@ impl Ruya {
             settings,
             store,
             quick: QuickSwitch::new(),
+            tiles: TileSet::new(),
             platform,
             overlays,
             frame_sent: None,
@@ -277,6 +280,10 @@ impl Ruya {
             }
         }
         if !events.is_empty() {
+            if !self.sync_tiles_with_session() {
+                let backend = self.session.backend();
+                self.tiles.prune(|h| backend.is_window(h)); // a closed window leaves the Tiled chip
+            }
             crate::tray::sync(self);
             cx.notify();
         }
@@ -536,10 +543,89 @@ impl Ruya {
         cx.notify();
     }
 
-    /// Ticks or unticks a window or screen for quick switching (A6).
+    /// Ticks or unticks a window or screen for quick switching (A6). While tiled, ticks and the
+    /// tiled set change together: the layout reflows (one left: it is shared alone).
     pub fn toggle_quick(&mut self, item: SwitchItem, cx: &mut Context<Self>) {
-        self.quick.toggle(item);
+        let on = self.quick.toggle(item);
+        if let SwitchItem::Window(hwnd) = item
+            && self.sync_tiles_with_session()
+        {
+            let backend = self.session.backend();
+            let alive = |h: WindowId| backend.is_window(h);
+            let Some(tiled) = TilePicks::after_tick(self.tiles.windows(), hwnd, on, Some(&alive)) else {
+                self.quick.toggle(item); // a fifth: undone
+                self.notify("Tile up to 4 windows.", cx);
+                return;
+            };
+            let before = self.tiles.windows().to_vec();
+            if tiled != before {
+                self.tiles.try_set(&tiled);
+                self.tile(tiled, cx);
+                if self.session_shares(hwnd) != on {
+                    // The session didn't take it (the window closed, or the switch failed): undo the tick.
+                    self.quick.toggle(item);
+                    self.tiles.try_set(&before);
+                    self.sync_tiles_with_session();
+                }
+            }
+        }
         cx.notify();
+    }
+
+    /// Shares these windows side by side (one: alone), from the Tile button, the Tiled chip or a
+    /// tick while tiled.
+    pub fn tile(&mut self, hwnds: Vec<WindowId>, cx: &mut Context<Self>) {
+        let mut notes = Vec::new();
+        starter::try_tile(&mut self.session, &mut self.quick, &hwnds, &mut |m| notes.push(m));
+        for n in notes {
+            self.notify(n, cx);
+        }
+        self.pump(cx);
+    }
+
+    /// The list's Tile button: the ticked windows side by side.
+    pub fn tile_ticked(&mut self, cx: &mut Context<Self>) {
+        let windows = TilePicks::windows(self.quick.items());
+        if TilePicks::button(windows.len()) != TileButton::Enabled {
+            return;
+        }
+        self.tiles.try_set(&windows);
+        self.tile(windows, cx);
+    }
+
+    /// The list's "Share selected": the first ticked item; the chips switch from there.
+    pub fn share_selected(&mut self, cx: &mut Context<Self>) {
+        if let Some(first) = self.quick.items().first().copied() {
+            self.switch_to(first, cx);
+        }
+    }
+
+    /// The Tiled chip's right-click: forget the set (not while it is what the audience sees).
+    pub fn forget_tiles(&mut self, cx: &mut Context<Self>) {
+        if !self.session.is_tiled() {
+            self.tiles.clear();
+            cx.notify();
+        }
+    }
+
+    /// While tiled, the tiled set is what the session shares: the set is put back in step with it,
+    /// so ticks always work on the live tiling. False when not tiled.
+    fn sync_tiles_with_session(&mut self) -> bool {
+        let Some(CaptureTarget::Tiled(t)) = self.session.target() else { return false };
+        let live: Vec<WindowId> = t.windows().iter().map(|w| w.hwnd).collect();
+        if live != self.tiles.windows() {
+            self.tiles.try_set(&live);
+        }
+        true
+    }
+
+    /// Whether the session shares this window, alone or as one of its tiles.
+    pub fn session_shares(&self, hwnd: WindowId) -> bool {
+        match self.session.target() {
+            Some(CaptureTarget::Tiled(t)) => t.windows().iter().any(|w| w.hwnd == hwnd),
+            Some(CaptureTarget::Window(w)) => w.hwnd == hwnd,
+            _ => false,
+        }
     }
 
     // ---- settings ----

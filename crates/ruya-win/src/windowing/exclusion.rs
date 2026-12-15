@@ -88,8 +88,12 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, _event: u32, hwnd: HWND, id
         return;
     }
     let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-    if root != hwnd || hwnd.0 as isize == CAPTURABLE.load(Ordering::SeqCst) || super::info::class_name(hwnd) == crate::output::window::CLASS
-    {
+    if root != hwnd || hwnd.0 as isize == CAPTURABLE.load(Ordering::SeqCst) {
+        return;
+    }
+    // The output window, and the self-test's probe windows (shared as if they were someone else's).
+    let class = super::info::class_name(hwnd);
+    if class == crate::output::window::CLASS || class == super::probe::CLASS {
         return;
     }
     try_exclude(hwnd);

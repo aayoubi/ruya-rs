@@ -349,16 +349,46 @@ impl Render for Panel {
 
         let chips: Vec<(SwitchItem, String, bool)> =
             r.quick.items().iter().map(|item| (*item, chip_label(r, item), is_shared(r, item))).collect();
-        let quick_row = h_flex().flex_wrap().gap_1().children(chips.iter().cloned().enumerate().map(|(i, (item, label, shared))| {
-            let m = model.clone();
-            Button::new(("chip", i))
-                .xsmall()
-                .outline()
-                .label(label)
-                .selected(shared)
-                .tooltip("Quick switch")
-                .on_click(move |_, _, cx| m.update(cx, |r, cx| r.switch_to(item, cx)))
-        }));
+        // The tiled set as the first chip: lit while tiled; click to tile them again, right-click
+        // to forget them (ignored while tiled: untick a window in the list to change it).
+        let tiled_chip = r.tiles.can_tile().then(|| {
+            let tiled = r.is_tiled_share();
+            let names: Vec<String> = r.tiles.windows().iter().map(|w| chip_label(r, &SwitchItem::Window(*w))).collect();
+            let tip = if tiled {
+                format!("{}\nShared side by side now · untick a window in the list to remove it", names.join("\n"))
+            } else {
+                format!("{}\nClick to share them side by side · right-click to remove", names.join("\n"))
+            };
+            let windows = r.tiles.windows().to_vec();
+            let (m1, m2) = (model.clone(), model.clone());
+            div()
+                .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+                    cx.stop_propagation();
+                    m2.update(cx, |r, cx| r.forget_tiles(cx));
+                })
+                .child(
+                    Button::new("tiled-chip")
+                        .xsmall()
+                        .outline()
+                        .label(format!("▦ Tiled ({})", windows.len()))
+                        .selected(tiled)
+                        .tooltip(tip)
+                        .on_click(move |_, _, cx| m1.update(cx, |r, cx| r.tile(windows.clone(), cx))),
+                )
+        });
+        let has_chips = tiled_chip.is_some() || !chips.is_empty();
+        let quick_row = h_flex().flex_wrap().gap_1().children(tiled_chip).children(chips.iter().cloned().enumerate().map(
+            |(i, (item, label, shared))| {
+                let m = model.clone();
+                Button::new(("chip", i))
+                    .xsmall()
+                    .outline()
+                    .label(label)
+                    .selected(shared)
+                    .tooltip("Quick switch")
+                    .on_click(move |_, _, cx| m.update(cx, |r, cx| r.switch_to(item, cx)))
+            },
+        ));
         let scenes: Vec<String> = r.settings.scenes.iter().enumerate().map(|(i, sc)| format!("{} {}", i + 1, sc.name)).collect();
         let active_scene = r.active_scene();
         let can_save = sharing && !r.is_tiled_share();
@@ -443,7 +473,7 @@ impl Render for Panel {
             .when(show_preview, |d| d.child(preview))
             .child(share_row)
             .when(show_scenes, |d| d.child(scene_row))
-            .when(!chips.is_empty(), |d| d.child(quick_row))
+            .when(has_chips, |d| d.child(quick_row))
             .when(sharing, |d| d.child(output_row))
             .children(notice.map(|n| {
                 div().px_2().py_1().rounded(px(4.)).bg(theme.warning.opacity(0.15)).text_color(theme.warning_foreground).text_xs().child(n)

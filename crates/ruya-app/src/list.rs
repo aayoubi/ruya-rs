@@ -1,15 +1,16 @@
 //! The window list (A6; spike S4): every shareable window and screen. A click on a row shares it,
 //! and ＋ ticks it for quick switching. The popup never takes the keyboard, so the presenter keeps
 //! typing in their app. It stays open while rows are ticked, and closes on a click outside it and
-//! the panel, which the platform thread reports.
+//! the panel, which the platform thread reports. Its foot offers "Share selected" while idle and
+//! "Tile" for 2–4 ticked windows (M8).
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::label::Label;
-use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
-use ruya_core::scenes::{SwitchItem, screen_choices, window_choices};
+use ruya_core::scenes::{SwitchItem, TileButton, TilePicks, screen_choices, window_choices};
 use ruya_session::Backend as _;
 use ruya_win::platform::PlatformCommand;
 use ruya_win::windowing::{enumerator, exclusion, presenter};
@@ -23,6 +24,8 @@ use crate::model::{Ruya, ruya};
 const WIDTH: f32 = 360.0;
 const ROW: f32 = 30.0;
 const MAX_ROWS: usize = 14;
+/// The foot (Share selected / Tile), always there so the list doesn't jump while ticking.
+const FOOT: f32 = 36.0;
 
 static LIST: AtomicIsize = AtomicIsize::new(0);
 
@@ -74,6 +77,7 @@ impl Render for List {
         let list = rows(r);
         let ticked: Vec<bool> = list.iter().map(|row| r.quick.contains(&row.item)).collect();
         let model = self.ruya.clone();
+        let foot = foot(r, &model, theme.muted_foreground);
         v_flex()
             .size_full()
             .p(px(6.))
@@ -127,7 +131,57 @@ impl Render for List {
                         )
                 },
             )))
+            .child(foot)
     }
+}
+
+/// "Share selected (n)" (idle only: the first ticked item; the chips switch from there) and
+/// "Tile (n)" (the ticked windows side by side; screens don't tile).
+fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
+    let picks = r.quick.items().len();
+    let windows = TilePicks::windows(r.quick.items()).len();
+    let tile = TilePicks::button(windows);
+    let share_selected = !r.is_sharing() && picks > 0;
+    let mut row = h_flex().h(px(FOOT)).flex_none().gap_2().px_1().pt_1();
+    if share_selected {
+        let m = model.clone();
+        row = row.child(
+            Button::new("share-selected")
+                .primary()
+                .small()
+                .flex_1()
+                .label(format!("Share selected ({picks})"))
+                .tooltip("Shares the first one you ticked; switch to the others from the panel with one click")
+                .on_click(move |_, _, cx| {
+                    m.update(cx, |r, cx| r.share_selected(cx));
+                    cx.defer(close);
+                }),
+        );
+    }
+    if tile != TileButton::Hidden {
+        let m = model.clone();
+        row = row.child(
+            Button::new("tile")
+                .outline()
+                .small()
+                .flex_1()
+                .label(format!("Tile ({windows})"))
+                .disabled(tile == TileButton::TooMany)
+                .tooltip(if tile == TileButton::TooMany {
+                    "Tile up to 4 windows: untick some"
+                } else {
+                    "Share the ticked windows side by side in one picture"
+                })
+                .on_click(move |_, _, cx| {
+                    m.update(cx, |r, cx| r.tile_ticked(cx));
+                    cx.defer(close);
+                }),
+        );
+    }
+    if !share_selected && tile == TileButton::Hidden {
+        row = row.child(Label::new("Tick 2–4 windows to share them side by side").text_xs().text_color(muted).px_1());
+    }
+    row
 }
 
 pub fn is_open() -> bool {
@@ -154,7 +208,7 @@ pub fn open(cx: &mut App) {
     crate::help::close(cx); // one popup at a time
     let model = ruya(cx);
     let count = rows(model.read(cx)).len().clamp(1, MAX_ROWS);
-    let height = 12.0 + 24.0 + ROW * count as f32 + 2.0;
+    let height = 12.0 + 24.0 + ROW * count as f32 + FOOT + 2.0;
     let options = WindowOptions {
         kind: WindowKind::PopUp,
         focus: false,
