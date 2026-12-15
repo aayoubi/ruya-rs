@@ -523,3 +523,16 @@ fn arranged_tile_has_no_own_zoom_or_spotlight() {
     assert!(fx.spotlight.is_some(), "the whole picture is spotlit");
     assert_eq!(Vec2::new(50.0, 50.0), fx.spotlight.unwrap().center, "in canvas coordinates");
 }
+
+#[test]
+fn start_covered_tiled_every_tile_and_the_tiler_start_covered() {
+    let b = FakeBackend::new();
+    let mut s = Session::new(b.clone(), AppSettings { start_covered: true, ..AppSettings::default() });
+    let ws = windows(&b, 2);
+    s.start(tiled(&[w(ws[0]), w(ws[1])])).unwrap();
+    assert_eq!(Covered, s.state());
+    for id in 0..2 {
+        assert_eq!(Some(Covered), b.pipeline_by_id(id).lock().unwrap().states.first().copied(), "no live frame slips out first");
+    }
+    assert_eq!(Some(Covered), b.tiler().unwrap().lock().unwrap().states.first().copied());
+}

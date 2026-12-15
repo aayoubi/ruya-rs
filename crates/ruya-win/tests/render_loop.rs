@@ -210,12 +210,16 @@ struct P {
 
 impl P {
     fn new() -> Self {
+        Self::with(empty())
+    }
+
+    fn with(overlays: Arc<dyn Fn() -> RenderOverlays + Send + Sync>) -> Self {
         let gpu = Arc::new(Gpu::warp().unwrap());
         let c = Arc::new(Compositor::new(gpu.clone()).unwrap());
         let inner = Arc::new(OffscreenTarget::new(gpu.clone(), SizeI::new(64, 36)).unwrap());
         let tap = Arc::new(PreviewTap::new(gpu.clone(), inner, Duration::from_millis(50)));
         tap.set_enabled(true);
-        let lp = RenderLoop::new(gpu.clone(), c, tap.clone(), empty(), None).unwrap();
+        let lp = RenderLoop::new(gpu.clone(), c, tap.clone(), overlays, None).unwrap();
         let src = Arc::new(FakeFrameSource::new());
         let crop = Arc::new(Mutex::new(Some(RectI::new(0, 0, 64, 36))));
         let cr = crop.clone();
@@ -317,4 +321,31 @@ fn dispose_stops_events() {
     p.src.emit(&red, S64X36); // the loop keeps presenting through a disposed tap: no crash, no event
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(after.load(Ordering::SeqCst), 0);
+}
+
+// ---- the preview shows exactly what the audience gets (F3, M9) ----
+
+#[test]
+fn the_preview_shows_the_ink_the_audience_sees() {
+    use ruya_core::geometry::Vec2;
+    use ruya_core::ink::{InkPen, InkStroke, InkTool};
+    let pen = InkPen { tool: InkTool::Pen, color_rgba: [0.0, 1.0, 0.0, 1.0], width: 12.0 };
+    let stroke = InkStroke::new(vec![Vec2::new(0.0, 18.0), Vec2::new(64.0, 18.0)], Some(pen));
+    let p = P::with(Arc::new(move || RenderOverlays { ink: Arc::from([stroke.clone()]), show_ink: true, ..RenderOverlays::empty() }));
+    let red = p.red();
+    let inked = p.next_frame(|f| centre(f) == GREEN);
+    p.src.emit(&red, S64X36);
+    inked.recv_timeout(TIMEOUT).expect("the green stroke in the preview, over the red frame");
+}
+
+#[test]
+fn the_preview_shows_the_zoomed_view_the_audience_sees() {
+    use ruya_core::effects::ViewRect;
+    // Blue top-left quarter, red elsewhere; zoomed onto that quarter, the whole picture is blue.
+    let zoom = ViewRect { x: 0.0, y: 0.0, width: 32.0, height: 18.0 };
+    let p = P::with(Arc::new(move || RenderOverlays { zoom: Some(zoom), ..RenderOverlays::empty() }));
+    let frame = p.gpu.texture_with(64, 36, |x, y| if x < 32 && y < 18 { BLUE } else { RED }).unwrap();
+    let zoomed = p.next_frame(|f| centre(f) == BLUE);
+    p.src.emit(&frame, S64X36);
+    zoomed.recv_timeout(TIMEOUT).expect("the zoomed view in the preview");
 }

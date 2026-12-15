@@ -279,7 +279,7 @@ A normal gpui-kit window (S8):
     - The ⚓ Follow app tool follows the window under a region, and goes back to a fixed region.
   - Tests:
     - `ruya-win/tests/tiles.rs`: 31 WARP tests, from C# `TileCompositorTests`, `TileTargetTests` and `TiledRenderLoop*Tests`.
-    - `ruya-session/tests/tiled.rs`: 36 tests on the fake desktop, from `TiledSessionTests` and `ShareTileTests`, plus 4 tiled `SessionStarterTests`.
+    - `ruya-session/tests/tiled.rs`: 34 tests on the fake desktop, from `TiledSessionTests` and `ShareTileTests`, plus 4 tiled `SessionStarterTests`.
     - Desktop tests: 2 tiled shares read through the preview tap, and 4 tiled overlay tests from `TiledOverlayTests`.
     - The self-test opens two probe windows. They have their own class, are topmost and never activate. The exclusion net and window bounds treat them as another app's windows. With them it checks tiling cell by cell in the audience preview, As arranged, a frame per tile, Add front app and Follow app.
   - Not automated: the pixel-level As arranged checks against real overlapping windows (the WARP tests cover the drawing, and the fake desktop covers the decisions); a real two-monitor fallback; the `addFrontApp` hotkey itself, which needs the real foreground (the self-test calls the same model function).
@@ -289,6 +289,12 @@ A normal gpui-kit window (S8):
 - Solid, Gradient + message, Blurred last frame + message, Pause/Aurora/Constellation/Ripples (D2D, animated only while Covered), Image (WIC, letterbox), Video (S12 MediaPlayer frame server, muted, loop). Missing/corrupt file → black + notice (C5). Start as Covered (C4).
 - Preview polish: the preview shows exactly what the audience gets, including zoom, ink and redaction (F3).
 - **Exit:** QA "Covered" items; animation cost is zero when uncovered (no frames rendered).
+- **Status (2026-12-15):** done. Most of it landed with M6. Notes:
+  - Every placeholder kind is in `ruya-win::graphics::placeholders` (C# `PlaceholderFactory`). A missing or broken image or video shows black, with a notice (C5).
+  - The animated scenes redraw at about 30 fps only while they are being drawn: their ticker stops 300 ms after the last draw, so uncovering costs nothing (`pause_asks_for_redraws_while_shown_and_stops_when_no_longer_drawn`). As in C#, the As arranged background is the placeholder without its message, so an animated kind animates there while Live.
+  - Start as Covered (C4): single and tiled shares start their loops (and the tiler) Covered, so no live frame slips out first. There are tests for both.
+  - The preview (F3) reads the output's back buffer through `PreviewTap`, so it is exactly what the audience gets. New WARP tests check that ink and the zoomed view reach it; earlier ones covered Covered, resize and the tiled picture.
+  - Hands-on QA left: the "Covered" items (each kind on a real share, Image and Video files, the message text).
 
 ### M10 — Release (1–2 wks)
 - Version resource, icon, manifest; `make dist` → zips per architecture (I4); optional signing.
