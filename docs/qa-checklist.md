@@ -30,27 +30,27 @@ Most items need a person: `make check`, `make test-desktop` and `make test-input
 - [ ] Clicking the lit **Covered** goes back to what was showing before (Live or Frozen); clicking the lit **Frozen** goes Live
 - [ ] The panel is absent from the output window and at the far end, even when placed over the shared region
 - [ ] Clicking panel buttons never takes focus: typing in the presented app continues right after a click
-- [ ] **▾** next to Share window lists the open apps (icon, title, app; minimized ones too, no Ruya windows); picking one shares it whole and brings it to the front; a minimized one is restored first; the list is absent at the far end
-- [ ] **Share screen** with one monitor shares it whole at once; with two or more it lists them left to right (size, primary marked) and picking one shares that whole screen, taskbar included
-- [ ] With scenes saved (wider panel), Share region, Share window ▾, Share screen and Settings all end at the same right edge
+- [ ] **▾** next to Mirror window lists the open apps (icon, title, app; minimized ones too, no Ruya windows), the ones used most recently first, a just-minimized one included; picking one shares it whole and brings it to the front; a minimized one is restored first; the list is absent at the far end
+- [ ] **Mirror screen** with one monitor shares it whole at once; with two or more it lists them left to right (size, primary marked) and picking one shares that whole screen, taskbar included
+- [ ] With scenes saved (wider panel), Mirror region, Mirror window ▾, Mirror screen and Settings all end at the same right edge
 - [ ] While sharing, **⧉** lists screens (the shared one marked) above the windows; picking a screen switches to it without re-picking in the meeting app
-- [ ] While sharing, the panel's **Sharing** line names what the audience sees: window title · app (· cropped), a whole screen, or a region and its screen; it updates when switching and when the window's title changes
-- [ ] **＋** on list rows ticks windows/screens for **Quick switch** without closing the list; **Share selected** (idle) shares the first; each chip switches with one click, keeps each window's crop, lights the one shared; right-click removes; a closed window's chip disappears
+- [ ] While sharing, the panel's **Mirroring** line names what the audience sees: window title · app (· cropped), a whole screen, or a region and its screen; it updates when switching and when the window's title changes
+- [ ] **＋** on list rows ticks windows/screens for **Quick switch** without closing the list; **Mirror selected** (idle) shares the first; each chip switches with one click, keeps each window's crop, lights the one shared; right-click removes; a closed window's chip disappears
 - [ ] While sharing, **⧉** lists windows with the shared one marked; picking another switches without re-picking in the meeting app
-- [ ] Share region / Share window: the panel hides while picking and comes back afterwards, also after cancelling
+- [ ] Mirror region / Mirror window: the panel hides while picking and comes back afterwards, also after cancelling
 - [ ] Hovering Live, Frozen or Covered shows a tooltip with its shortcut; the tooltip is absent at the far end even over the shared region
 - [ ] **?** on the panel opens the shortcut cheatsheet beside it, showing hotkeys changed in Settings; clicking ? or elsewhere closes it; it is absent at the far end
 - [ ] Settings opened from the panel appear above it; after saving, the panel's hotkey hint shows the new keys
 - [ ] Settings: every section looks right in the dark theme (title bar dark on Windows 11), and Save stays disabled while a hotkey or file is invalid
 - [ ] The panel remembers where you dragged it; after unplugging that monitor it returns to the main screen
 - [ ] Mixed DPI: dragging the panel across the monitor seam keeps it sized correctly
-- [ ] The shared window has no title bar; it is listed as **Sharing Region** with the Ruya icon in the taskbar, Alt+Tab and the meeting app's window picker (Teams, Zoom, Meet in Chrome)
-- [ ] Sharing starts with the Sharing Region window off-screen; Teams, Zoom and Meet in Chrome still list it, show its preview, and the far end sees a live picture
+- [ ] The shared window has no title bar; it is listed as **🟢 Ruya Sharing Window** with the Ruya icon in the taskbar, Alt+Tab and the meeting app's window picker (Teams, Zoom, Meet in Chrome)
+- [ ] Sharing starts with the Ruya Sharing Window off-screen; Teams, Zoom and Meet in Chrome still list it, show its preview, and the far end sees a live picture
 - [ ] **▢ Show window** brings it next to the shared area (or onto another screen); **▢ Hide window** parks it again; the next share starts parked
-- [ ] Sharing a window bigger than the screen the Sharing Region window would sit on: the far end still gets the whole picture
+- [ ] Sharing a window bigger than the screen the Ruya Sharing Window would sit on: the far end still gets the whole picture
 - [ ] Connecting or rearranging a monitor while it is parked does not make it appear
-- [ ] Dragging the top strip of the Sharing Region window moves it; double-clicking there does nothing; the rest of it ignores clicks
-- [ ] A thin purple outline surrounds the shown Sharing Region window, follows it when dragged, goes behind other windows with it, and is absent at the far end
+- [ ] Dragging the top strip of the Ruya Sharing Window moves it; double-clicking there does nothing; the rest of it ignores clicks
+- [ ] A thin purple outline surrounds the shown Ruya Sharing Window, follows it when dragged, goes behind other windows with it, and is absent at the far end
 
 ### States
 - [ ] Live → Frozen (panel, hotkey and tray): the far end holds the image; the frame turns blue
@@ -105,7 +105,7 @@ Most items need a person: `make check`, `make test-desktop` and `make test-input
 - [ ] Switching while Frozen keeps showing the frozen frame until you unfreeze
 
 ### Tiled sharing
-- [ ] Tick 2, 3 and 4 windows in the window list, then click "▦  Tile (n)" beside "Share selected": they share tiled in one output window (side by side, 2 + 1, 2 x 2); the far end sees one window
+- [ ] Tick 2, 3 and 4 windows in the window list, then click "▦  Tile (n)" beside "Mirror selected": they share tiled in one output window (side by side, 2 + 1, 2 x 2); the far end sees one window
 - [ ] With more than 4 windows ticked the Tile button is disabled (tooltip "Tile up to 4 windows: untick some")
 - [ ] While tiled, ticking or unticking a window reflows the tiling without the meeting app re-picking; unticking down to one switches to a normal single share of that window with its remembered crop; a fifth tick is refused with the notice "Tile up to 4 windows."
 - [ ] Cropping one tile leaves the other tiles untouched

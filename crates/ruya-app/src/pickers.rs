@@ -75,12 +75,12 @@ impl Pick {
 
     fn hint(&self) -> String {
         match (self.kind, self.picked) {
-            (Kind::Region, _) => "Drag to select the region to share  ·  Esc to cancel".into(),
-            (Kind::Window, None) => "Click the window to share  ·  Esc to cancel".into(),
+            (Kind::Region, _) => "Drag to select the region to mirror  ·  Esc to cancel".into(),
+            (Kind::Window, None) => "Click the window to mirror  ·  Esc to cancel".into(),
             (Kind::Window, Some((h, _))) => {
                 let t = enumerator::title_of(enumerator::hwnd(h));
                 let t: String = if t.chars().count() > 40 { t.chars().take(39).chain(['…']).collect() } else { t };
-                format!("Sharing “{t}”. Drag to crop, or press Enter for the whole window  ·  Esc to cancel")
+                format!("Mirroring “{t}”. Drag to crop, or press Enter for the whole window  ·  Esc to cancel")
             }
         }
     }

@@ -1,7 +1,7 @@
 //! The window list (A6; spike S4): every shareable window and screen. A click on a row shares it,
 //! and ＋ ticks it for quick switching. The popup never takes the keyboard, so the presenter keeps
 //! typing in their app. It stays open while rows are ticked, and closes on a click outside it and
-//! the panel, which the platform thread reports. Its foot offers "Share selected" while idle and
+//! the panel, which the platform thread reports. Its foot offers "Mirror selected" while idle and
 //! "Tile" for 2–4 ticked windows (M8).
 
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -57,7 +57,7 @@ fn rows(r: &Ruya) -> Vec<Row> {
         Some(ruya_session::CaptureTarget::Region(t)) => Some(t.region),
         _ => None,
     };
-    let windows = window_choices(&b.candidates(), shared).into_iter().map(|w| Row {
+    let windows = window_choices(&r.recent.order(b.candidates()), shared).into_iter().map(|w| Row {
         item: SwitchItem::Window(w.hwnd),
         title: w.title,
         detail: w.app,
@@ -88,7 +88,7 @@ impl Render for List {
             .text_color(theme.popover_foreground)
             .border_1()
             .border_color(theme.border)
-            .child(Label::new("Click to share · ＋ adds to quick switch").text_xs().text_color(theme.muted_foreground).px_2().py_1())
+            .child(Label::new("Click to mirror · ＋ adds to quick switch").text_xs().text_color(theme.muted_foreground).px_2().py_1())
             .child(v_flex().id("rows").flex_1().overflow_y_scroll().children(list.into_iter().zip(ticked).enumerate().map(
                 |(i, (row, ticked))| {
                     let (m1, m2, item) = (model.clone(), model.clone(), row.item);
@@ -152,7 +152,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
                 .primary()
                 .small()
                 .flex_1()
-                .label(format!("Share selected ({picks})"))
+                .label(format!("Mirror selected ({picks})"))
                 .tooltip("Shares the first one you ticked; switch to the others from the panel with one click")
                 .on_click(move |_, _, cx| {
                     m.update(cx, |r, cx| r.share_selected(cx));
@@ -172,7 +172,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
                 .tooltip(if tile == TileButton::TooMany {
                     "Tile up to 4 windows: untick some"
                 } else {
-                    "Share the ticked windows side by side in one picture"
+                    "Mirror the ticked windows side by side in one picture"
                 })
                 .on_click(move |_, _, cx| {
                     m.update(cx, |r, cx| r.tile_ticked(cx));
@@ -181,7 +181,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
         );
     }
     if !share_selected && tile == TileButton::Hidden {
-        row = row.child(Label::new("Tick 2–4 windows to share them side by side").text_xs().text_color(muted).px_1());
+        row = row.child(Label::new("Tick 2–4 windows to mirror them side by side").text_xs().text_color(muted).px_1());
     }
     // The tiled picture's layout; picking one keeps the list open (it can be flipped while sharing).
     let mode = r.settings.tile_layout_mode;

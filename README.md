@@ -1,6 +1,6 @@
 # Ruya (Rust)
 
-Ruya shares part of your screen in a meeting without the meeting app ever seeing the rest. It renders a region, a window or a screen into one window, "Sharing Region", which you share in Teams, Meet or Zoom. This is the Rust + gpui-kit port of the C# app; see `docs/` for the plan.
+Ruya shares part of your screen in a meeting without the meeting app ever seeing the rest. It mirrors a region, a window or a screen into one window, "🟢 Ruya Sharing Window", which you share in Teams, Meet or Zoom. This is the Rust + gpui-kit port of the C# app; see `docs/` for the plan.
 
 Windows 11 only. Built from WSL with cargo-xwin.
 
@@ -26,7 +26,7 @@ make test             # Linux tests + Windows tests that need no desktop
 make test-desktop     # tests that open windows on the desktop (no input)
 make test-input       # tests that press keys/click/take focus (incl. Ruya --self-test --input): hands off!
 make check            # fmt, clippy, tests, and Ruya.exe --self-test
-make share REGION=100,100,1280,720   # share a region headless, then share "Sharing Region" in
+make share REGION=100,100,1280,720   # share a region headless, then share "🟢 Ruya Sharing Window" in
                                      # your meeting app; type live / freeze / cover / quit
 make parity           # every ported C# test has a Rust test of the same name
 ```

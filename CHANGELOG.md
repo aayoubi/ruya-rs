@@ -6,6 +6,10 @@ All notable changes to Ruya (Rust). The format follows [Keep a Changelog](https:
 
 ### Changed
 
+- **"Mirror" on the start actions** (C# spec `2026-12-16-mirror-wording-and-recent-windows-design.md`). Ruya mirrors what you pick into its own window, which the meeting app then shares; the buttons now say so. The tray menu says **Mirror a region… / Mirror a window… / Stop mirroring**, the list says **Mirror selected (n)**, the pickers say "…to mirror", the panel's status label is **Mirroring**, and its Stop button says **Stop mirroring**. Text about the audience keeps "share".
+- **The output window is titled "🟢 Ruya Sharing Window"** (was "Sharing Region"), so it is easy to spot in the meeting app's window picker.
+- **The window list puts the windows you used most recently first**, a just-minimised one included; the rest follow in stacking order.
+
 - **Tray menu**: the C# menu's look, in Windows 11's style. It has rounded corners with the menu shadow, Segoe Fluent icons, separators between groups, and the current state in the accent colour and bold. ↑ ↓ and Enter work as in a native menu.
 
 ## [0.1.0] - 2026-12-15

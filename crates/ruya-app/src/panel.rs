@@ -237,7 +237,7 @@ impl Render for Panel {
                     .min_w_0()
                     .overflow_hidden()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(Label::new(if sharing { "Sharing" } else { "Ruya" }).text_xs().text_color(theme.muted_foreground))
+                    .child(Label::new(if sharing { "Mirroring" } else { "Ruya" }).text_xs().text_color(theme.muted_foreground))
                     .child(Label::new(line.unwrap_or_else(|| "Nothing shared".into())).text_sm().truncate()),
             )
             .when(self.demo, |d| {
@@ -315,7 +315,7 @@ impl Render for Panel {
                 d.child(tool("fitToWindow", "Fit", false, format!("Fit the region to the window under it ({})", keys.fit_to_window)))
             })
             .children(follow);
-        let verb = if sharing { "Switch to" } else { "Share" };
+        let verb = if sharing { "Switch to" } else { "Mirror" };
         let mut share_row = h_flex()
             .gap_1()
             .child(
@@ -435,11 +435,13 @@ impl Render for Panel {
                     .small()
                     .label(if output_shown { "Hide output" } else { "Show output" })
                     .selected(output_shown)
-                    .tooltip("Bring the Sharing Region window on screen, or park it off-screen again")
+                    .tooltip("Bring the 🟢 Ruya Sharing Window on screen, or park it off-screen again")
                     .on_click(move |_, _, cx| m1.update(cx, |r, cx| r.toggle_output_shown(cx))),
             )
             .child(div().flex_1())
-            .child(Button::new("stop").small().danger().label("Stop sharing").on_click(move |_, _, cx| m2.update(cx, |r, cx| r.stop(cx))));
+            .child(
+                Button::new("stop").small().danger().label("Stop mirroring").on_click(move |_, _, cx| m2.update(cx, |r, cx| r.stop(cx))),
+            );
 
         let preview = div()
             .w(px(PREVIEW.0))

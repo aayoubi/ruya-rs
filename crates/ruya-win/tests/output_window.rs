@@ -43,7 +43,7 @@ fn bounds(h: HWND) -> RectI {
 fn output_window_chrome() {
     let w = OutputWindow::new(gpu(), SizeI::new(320, 200), None).unwrap();
     let h = w.hwnd();
-    assert_eq!(window_text(h), "Sharing Region");
+    assert_eq!(window_text(h), "🟢 Ruya Sharing Window");
     let style = unsafe { GetWindowLongW(h, GWL_STYLE) } as u32;
     assert_eq!(style & WS_MINIMIZEBOX.0, 0);
     assert_eq!(style & WS_MAXIMIZEBOX.0, 0);

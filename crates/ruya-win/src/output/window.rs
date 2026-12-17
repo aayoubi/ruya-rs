@@ -1,6 +1,6 @@
 //! The window the presenter shares in the meeting app (C#: `OutputWindow`).
 //!
-//! Titled "Sharing Region" (shown in the taskbar and meeting-app pickers, not on screen: there is
+//! Titled "🟢 Ruya Sharing Window" (shown in the taskbar and meeting-app pickers, not on screen: there is
 //! no title bar), 1:1 with the crop, never topmost, no minimize box (meeting apps can't capture a
 //! minimized window). Dragging its top strip moves it. A thin accent ring around it shows the
 //! presenter its edges; the ring is a separate owned window excluded from capture, because
@@ -31,7 +31,7 @@ use super::target::RenderTarget;
 use crate::graphics::Gpu;
 use crate::windowing::exclusion;
 
-pub const TITLE: &str = "Sharing Region";
+pub const TITLE: &str = "🟢 Ruya Sharing Window";
 /// The output window's class; the capture-exclusion net leaves windows of this class alone.
 pub const CLASS: &str = "RuyaOutput";
 const CLASS_W: PCWSTR = w!("RuyaOutput");

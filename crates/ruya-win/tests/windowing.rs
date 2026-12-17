@@ -70,7 +70,7 @@ fn the_net_excludes_new_windows_except_the_capturable_one() {
     assert_eq!(exclusion::affinity(a), exclusion::EXCLUDED, "{}", info::describe(a));
 
     // The output window: created, marked capturable, then shown (EVENT_OBJECT_SHOW fires again).
-    let out = plain_window("Sharing Region");
+    let out = plain_window("🟢 Ruya Sharing Window");
     exclusion::set_capturable(Some(out));
     unsafe {
         SetWindowDisplayAffinity(out, WDA_NONE).unwrap(); // its CREATE event may have run before marking

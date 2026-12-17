@@ -33,6 +33,8 @@ pub struct Ruya {
     pub settings: AppSettings,
     store: Option<SettingsStore>,
     pub quick: QuickSwitch,
+    /// Windows brought to the front lately: the window list leads with them.
+    pub recent: ruya_core::scenes::RecentWindows,
     /// The windows to tile, in tick order; kept while Ruya runs and shown as the "Tiled" chip.
     pub tiles: TileSet,
     platform: Option<Platform>,
@@ -124,6 +126,7 @@ impl Ruya {
             settings,
             store,
             quick: QuickSwitch::new(),
+            recent: Default::default(),
             tiles: TileSet::new(),
             platform,
             overlays,
@@ -638,7 +641,7 @@ impl Ruya {
         self.tile(windows, cx);
     }
 
-    /// The list's "Share selected": the first ticked item; the chips switch from there.
+    /// The list's "Mirror selected": the first ticked item; the chips switch from there.
     pub fn share_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(first) = self.quick.items().first().copied() {
             self.switch_to(first, cx);
@@ -881,6 +884,7 @@ impl Ruya {
                 }
             }
             PlatformEvent::Foreground { window, ms_since_input } => {
+                self.recent.touch(window);
                 if self.picking {
                     return; // closing a picker re-activates the window behind it
                 }

@@ -66,7 +66,7 @@ fn row(item: Item, label: impl Into<String>, icon: Option<&'static str>) -> Entr
 /// `Icons`: the panel | share | states (while sharing) | stop, settings, quit.
 fn entries(r: &Ruya, panel_visible: bool) -> Vec<Entry> {
     let sharing = r.is_sharing();
-    let verb = if sharing { "Switch to" } else { "Share" };
+    let verb = if sharing { "Switch to" } else { "Mirror" };
     let mut v = vec![
         row(Item::Panel, if panel_visible { "Hide panel" } else { "Show panel" }, None),
         Entry::Separator,
@@ -86,7 +86,7 @@ fn entries(r: &Ruya, panel_visible: bool) -> Vec<Entry> {
     }
     v.push(Entry::Separator);
     if sharing {
-        v.push(row(Item::Stop, "Stop sharing", Some("\u{E71A}")));
+        v.push(row(Item::Stop, "Stop mirroring", Some("\u{E71A}")));
     }
     v.push(row(Item::Settings, "Settings…", Some("\u{E713}")));
     v.push(row(Item::Quit, "Quit Ruya", None));

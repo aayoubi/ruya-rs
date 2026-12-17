@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working on **Ruya (Rust)**: the Rust + gpui-kit port of the C# Ruya (`../guckloch`). Ruya is a Windows 11 tray app with a floating control panel. It mirrors a screen region, a window (cropped), a whole screen or 2–4 tiled windows into one shareable window, "Sharing Region". The audience view can be Live, Frozen or Covered, with drawing, zoom, spotlight, redaction and scenes.
+Guidance for coding agents working on **Ruya (Rust)**: the Rust + gpui-kit port of the C# Ruya (`../guckloch`). Ruya is a Windows 11 tray app with a floating control panel. It mirrors a screen region, a window (cropped), a whole screen or 2–4 tiled windows into one shareable window, "🟢 Ruya Sharing Window". The audience view can be Live, Frozen or Covered, with drawing, zoom, spotlight, redaction and scenes.
 
 The C# app is the authority on behaviour: its specs are in `../guckloch/docs/superpowers/specs/`, and its `AGENTS.md` invariants hold here too. This repo's docs:
 

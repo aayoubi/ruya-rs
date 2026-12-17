@@ -180,7 +180,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(sharing, "a region share starts");
     check(line.as_deref().is_some_and(|l| l.starts_with("Region 480 × 270")), &format!("the sharing line names it ({line:?})"));
     let out = ruya_win::windowing::enumerator::hwnd(output);
-    check(!out.is_invalid() && visible(out), "the Sharing Region window exists");
+    check(!out.is_invalid() && visible(out), "the sharing window exists");
     check(
         wait(|| height(panel) > idle_height, 3000),
         &format!("the panel grows for the sharing controls ({idle_height} → {})", height(panel)),
@@ -316,7 +316,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
                 "Live",
                 "Frozen",
                 "Covered",
-                "Stop sharing",
+                "Stop mirroring",
                 "Settings…",
                 "Quit Ruya",
             ],
@@ -527,7 +527,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
         });
         check(tiled, "Tile shares them side by side");
         check(line.as_deref() == Some("Tiled · 2 windows"), &format!("the sharing line says so ({line:?})"));
-        check(same_output, "on the same Sharing Region window");
+        check(same_output, "on the same sharing window");
         check(chip, "the Tiled chip holds them");
         let cells = TileLayout::cells(2, TileLayout::CANVAS, TileLayout::GAP);
         let cells = [cells[0], cells[1]]; // Copy: read again on each try
@@ -586,7 +586,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
             (r.is_tiled_share(), r.session.target().and_then(|t| t.hwnd()), r.session.output_id() == output)
         });
         check(!tiled && target == Some(a), &format!("unticking one shares the other alone ({target:?})"));
-        check(same_output, "still on the same Sharing Region window");
+        check(same_output, "still on the same sharing window");
         // Add front app (A9), as its hotkey does with the window in front.
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.add_front_app(b, true, cx)));
         let (target, ticked) = ui.run(move |cx| {
@@ -628,7 +628,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.stop(cx)));
     check(!ui.run(|cx| ruya(cx).read(cx).is_sharing()), "Stop sharing stops");
     check(wait(|| !visible(frame), 2000), "the frame goes with it");
-    check(wait(|| !unsafe { IsWindow(Some(out)).as_bool() }, 3000), "the Sharing Region window is gone");
+    check(wait(|| !unsafe { IsWindow(Some(out)).as_bool() }, 3000), "the sharing window is gone");
     check(wait(|| rect(panel).width == full.width, 3000), "stopping reopens the full panel");
     check(
         wait(|| height(panel) < sharing_height, 3000),
