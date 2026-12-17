@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "spikes/*", "tools/gpui-shaders"]
+members = ["crates/*", "tools/gpui-shaders"]
 default-members = ["crates/*"]
 
 [workspace.package]
@@ -14,7 +14,7 @@ ruya-core = { path = "crates/ruya-core" }
 ruya-win = { path = "crates/ruya-win" }
 ruya-session = { path = "crates/ruya-session" }
 
-# UI: exact pin (GPUI 0.3.0 underneath). Upgrades are deliberate tasks: re-run the spikes.
+# UI: exact pin (GPUI 0.3.0 underneath). Upgrades are deliberate tasks: re-run make check, make test-desktop and the QA checklist.
 gpui-kit = "=1.0.0"
 raw-window-handle = "0.6"
 async-channel = "2"

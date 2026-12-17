@@ -13,7 +13,6 @@ Windows 11 only. Built from WSL with cargo-xwin.
 | `crates/ruya-win` | Windows platform layer: GPU, capture, output, overlays, hooks, windowing, tray. |
 | `crates/ruya-app` | The app (`Ruya.exe`): gpui-kit panel, popups, pickers, settings. |
 | `crates/ruya-cli` | Headless sharing for development and tests. |
-| `spikes/` | Phase 0 experiments (reference until the port ships). |
 | `tools/` | GPUI shader compiler, settings fixture generator (C#), Windows test runner. |
 | `docs/` | Analysis, feature inventory, plans, spike results. |
 

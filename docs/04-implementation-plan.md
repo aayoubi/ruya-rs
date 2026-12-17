@@ -305,7 +305,7 @@ A normal gpui-kit window (S8):
   - side by side with the C# build.
 - No-network check (I5); README, CHANGELOG, AGENTS.md for the Rust repo; remove `spikes/`.
 - **Exit:** the QA checklist passes on x64 and ARM64; Rust Ruya becomes the shipping build.
-- **Status (2026-12-15):** the build side is done. Shipping waits on the hands-on QA.
+- **Status (2026-12-17):** done. The hands-on QA passed (2026-12-17) and `spikes/` was removed (it is in git history).
   - `make dist` builds `dist/Ruya-VERSION-win-{x64,arm64}.zip`, each holding `Ruya.exe` and the README. The release x64 build passes `--self-test`.
   - The exe needs nothing installed: GPUI's shaders are compiled in, and the C runtime is linked statically (`+crt-static` in `.cargo/config.toml`; before that the zip needed `VCRUNTIME140.dll`). Its only other imports ship with Windows 11.
   - `crates/ruya-app/build.rs` embeds the icon (`res/ruya.ico`, from C#; the tray uses it too) and a version resource from the crate version, with `llvm-rc`. GPUI's `windows-manifest` already embeds an application manifest covering C#'s (Windows 10/11, per-monitor DPI v2, asInvoker), so Ruya adds none: a second one fails to link.
@@ -313,7 +313,6 @@ A normal gpui-kit window (S8):
   - No network (I5): no crate in `Ruya.exe` opens connections. `http`/`http-body` come in through `gpui_http_client`'s traits, and GPUI's default client is `NullHttpClient`. Ruya's code has no sockets, WinHTTP or URL images. The QA checklist has a Resource Monitor check for it.
   - `README.md` (release section), `CHANGELOG.md` (0.1.0), `AGENTS.md` and `docs/qa-checklist.md` (C#'s checklist for this build, plus packaging and port-parity sections) are written.
   - Left for a person:
-    - removing `spikes/`, once the port ships;
     - the QA checklist on x64 and ARM64, with Teams, Meet and Zoom, mixed DPI, and side by side with the C# build;
     - `make test-input`.
 

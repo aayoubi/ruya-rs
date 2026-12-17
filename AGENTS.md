@@ -5,7 +5,7 @@ Guidance for coding agents working on **Ruya (Rust)**: the Rust + gpui-kit port 
 The C# app is the authority on behaviour: its specs are in `../guckloch/docs/superpowers/specs/`, and its `AGENTS.md` invariants hold here too. This repo's docs:
 
 - `docs/01-codebase-analysis.md`, `docs/02-feature-inventory.md` (feature ids such as C4, F3, I5): what the C# app does
-- `docs/03-rust-port-plan.md`, `docs/spikes.md`: how the port works and why (Phase 0 spikes)
+- `docs/03-rust-port-plan.md`, `docs/spikes.md`: how the port works and why (Phase 0 spikes; their code was removed after M10 and is in git history)
 - `docs/04-implementation-plan.md`: milestones M0–M10, with a status block per milestone
 - `docs/qa-checklist.md`: the release checklist
 
@@ -24,7 +24,7 @@ make help
 ```
 
 - One crate's Windows tests: `tools/wintest.sh -p ruya-win --test overlays`; desktop tests take `-- --ignored --test-threads=1 <filter>`.
-- Format with `cargo fmt -p <crate>…` (or `make fmt`), never `cargo fmt --all`: `spikes/` is not formatted.
+- Format with `cargo fmt -p <crate>…` (or `make fmt`), never `cargo fmt --all`: `tools/` is not formatted.
 - **Never run `make test-input`, `interactive::` tests or `Ruya.exe --self-test --input` yourself.** They press keys, click and take the foreground, which breaks whatever the user is typing. `make check` and `make test-desktop` are safe.
 - **Never read or write the user's real `%APPDATA%\Ruya\settings.json` from tests or the self-test.** The C# app shares that file. The self-test uses a throwaway store.
 

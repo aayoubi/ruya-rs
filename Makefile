@@ -17,7 +17,7 @@ CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
 VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt spike shaders fixtures fixtures-verify parity clean
+.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt shaders fixtures fixtures-verify parity clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
@@ -29,7 +29,6 @@ help:
 	@echo "make test-input                tests that inject keys/clicks or take the foreground:"
 	@echo "                               run them yourself, never while you are typing"
 	@echo "make check                     fmt check + clippy + test + the app's self-test"
-	@echo "make spike S=s1-panel ARGS=--auto   build and run one Phase 0 spike"
 	@echo "make shaders                   recompile GPUI's D3D11 shaders (after a GPUI upgrade)"
 	@echo "make fixtures                  regenerate settings.json fixtures with the C# app ($(CSHARP))"
 	@echo "make fixtures-verify           check that C# reads the settings Rust writes back unchanged"
@@ -91,10 +90,6 @@ clippy:
 
 fmt:
 	$(ENV) cargo fmt $(PORTABLE) $(WINDOWS)
-
-spike:
-	$(CARGO) build -p $(S)
-	$(BIN)/$(S).exe $(ARGS)
 
 shaders:
 	mkdir -p $(SHADERS)
