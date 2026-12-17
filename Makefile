@@ -17,7 +17,7 @@ CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
 VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt shaders fixtures fixtures-verify parity clean
+.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt ui-renders shaders fixtures fixtures-verify parity clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
@@ -29,6 +29,7 @@ help:
 	@echo "make test-input                tests that inject keys/clicks or take the foreground:"
 	@echo "                               run them yourself, never while you are typing"
 	@echo "make check                     fmt check + clippy + test + the app's self-test"
+	@echo "make ui-renders                a PNG of every surface in light and dark (dist/ui/; no input)"
 	@echo "make shaders                   recompile GPUI's D3D11 shaders (after a GPUI upgrade)"
 	@echo "make fixtures                  regenerate settings.json fixtures with the C# app ($(CSHARP))"
 	@echo "make fixtures-verify           check that C# reads the settings Rust writes back unchanged"
@@ -84,6 +85,12 @@ check:
 	$(MAKE) test
 	$(CARGO) build -p ruya-app
 	$(BIN)/Ruya.exe --self-test
+
+# Every surface in light and dark, as PNGs (C#: make ui-renders). Takes no input and no foreground;
+# list-*.png shows the titles of the open windows.
+ui-renders: build
+	mkdir -p dist/ui
+	$(BIN)/Ruya.exe --render-ui "$$(wslpath -w dist/ui)"
 
 clippy:
 	$(CARGO) clippy $(PORTABLE) $(WINDOWS) --all-targets -- -D warnings

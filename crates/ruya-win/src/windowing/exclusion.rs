@@ -18,8 +18,8 @@ pub const EXCLUDED: u32 = WDA_EXCLUDEFROMCAPTURE.0;
 static CAPTURABLE: AtomicIsize = AtomicIsize::new(0);
 static DISABLED: AtomicBool = AtomicBool::new(false);
 
-/// `--demo`: Ruya is shown to the audience on purpose, so [`try_exclude`] and the net leave every
-/// window capturable. Set once at startup, before any window exists.
+/// `--demo` (Ruya is shown to the audience on purpose) and `--render-ui`: [`try_exclude`], the
+/// net and the panel leave every window capturable. Set once at startup, before any window exists.
 pub fn set_disabled(disabled: bool) {
     DISABLED.store(disabled, Ordering::SeqCst);
 }

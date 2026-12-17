@@ -9,12 +9,14 @@ mod args;
 mod colour;
 mod help;
 mod hwnd;
+mod icons;
 mod list;
 mod logging;
 mod menu;
 mod model;
 mod panel;
 mod pickers;
+mod render;
 mod selftest;
 mod selftest_input;
 mod settings;
@@ -38,7 +40,8 @@ fn main() {
     let args = Args::parse(std::env::args().skip(1));
     tracing::info!(?args, "arguments");
     // The self-test runs beside a real instance; it neither claims nor signals.
-    let show_requests = if args.self_test {
+    let unattended = args.self_test || args.render_ui.is_some();
+    let show_requests = if unattended {
         None
     } else {
         match single::claim() {
@@ -50,14 +53,14 @@ fn main() {
         }
     };
     // Before any window exists (C#: CaptureExclusion.Disabled).
-    ruya_win::windowing::exclusion::set_disabled(args.demo);
+    ruya_win::windowing::exclusion::set_disabled(args.demo || args.render_ui.is_some());
 
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         theme::apply(None, cx);
 
-        if args.demo {
-            tracing::warn!("demo mode: nothing is excluded from capture");
+        if args.demo || args.render_ui.is_some() {
+            tracing::warn!("demo or render mode: nothing is excluded from capture");
         } else {
             match ExclusionNet::install() {
                 // Lives as long as the process: unhooking would let new popups into the share.
@@ -84,7 +87,7 @@ fn main() {
             Err(e) => tracing::error!("tray icon not created: {e}"),
         }
 
-        let ruya = model::Ruya::init(args.self_test, cx);
+        let ruya = model::Ruya::init(unattended, cx);
         panel::open(args.clone(), cx);
         if let Some(rx) = show_requests {
             cx.spawn(async move |cx| {

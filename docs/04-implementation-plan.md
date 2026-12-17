@@ -316,6 +316,15 @@ A normal gpui-kit window (S8):
     - the QA checklist on x64 and ARM64, with Teams, Meet and Zoom, mixed DPI, and side by side with the C# build;
     - `make test-input`.
 
+### After M10 (2026-12-17, branch `m11-polish`)
+- The tray menu has C#'s look, in Windows 11 style: rounded corners and shadow from DWM, icons, separators, the current state bold in the accent colour, and ↑ ↓ Enter.
+- The C# spec `2026-12-16-mirror-wording-and-recent-windows-design.md` is ported: the start actions say "Mirror"; the output window is titled "🟢 Ruya Sharing Window"; `RecentWindows` (core, with C#'s 6 tests) puts recently used windows first in the list. Core parity is 276/276.
+- Segoe Fluent icons across the panel, strip, list and Settings (`crates/ruya-app/src/icons.rs`, C#'s `Icons`). The tools are icon buttons, as in C#.
+- The Follow me (⇄) button beside the quick-switch chips (it was only in Settings).
+- `make ui-renders` (`Ruya.exe --render-ui DIR`, the M5 leftover): 15 surfaces in light and dark, through in-process WGC (`ruya_win::capture::snapshot`, shared with `ruya-cli --snapshot`).
+- `PanelPlacement::resize`: a panel on the bottom margin grows upward when its height changes, instead of running into the taskbar (C# keeps the top-left).
+- `make parity` still lists 7 App and Windows tests as "later milestone". 4 of them are ported under shorter names in `ruya-win/tests/overlays.rs`, which the check does not search.
+
 **Total: about 23–32 weeks.** A daily driver (M0–M5) comes at about 12–15 weeks; M6 and M7 bring it to the feature set most presenters use.
 
 ## 5. C# → Rust map (where each file goes)

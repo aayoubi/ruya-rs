@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, M
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::hwnd::outside_app;
+use crate::icons;
 use crate::model::{Ruya, ruya};
 
 const WIDTH: f32 = 360.0;
@@ -99,7 +100,7 @@ impl Render for List {
                             Button::new(("tick", i))
                                 .xsmall()
                                 .ghost()
-                                .label(if ticked { "✓" } else { "＋" })
+                                .child(icons::icon(if ticked { icons::CHECK } else { icons::ADD }))
                                 .selected(ticked)
                                 .tooltip(if ticked { "Remove from quick switch" } else { "Add to quick switch" })
                                 .on_click(move |_, _, cx| m1.update(cx, |r, cx| r.toggle_quick(item, cx))),
@@ -167,7 +168,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
                 .outline()
                 .small()
                 .flex_1()
-                .label(format!("Tile ({windows})"))
+                .child(icons::labelled(icons::TILES, format!("Tile ({windows})")))
                 .disabled(tile == TileButton::TooMany)
                 .tooltip(if tile == TileButton::TooMany {
                     "Tile up to 4 windows: untick some"
@@ -196,7 +197,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
                 .xsmall()
                 .outline()
                 .flex_1()
-                .label("▦ Grid")
+                .child(icons::labelled(icons::TILES, "Grid"))
                 .selected(mode == TileLayoutMode::Grid)
                 .tooltip("The windows side by side, in equal cells")
                 .on_click(move |_, _, cx| m.update(cx, |r, cx| r.set_tile_layout(TileLayoutMode::Grid, cx)))
@@ -207,7 +208,7 @@ fn foot(r: &Ruya, model: &Entity<Ruya>, muted: Hsla) -> impl IntoElement {
                 .xsmall()
                 .outline()
                 .flex_1()
-                .label("⧉ As arranged")
+                .child(icons::labelled(icons::ARRANGED, "As arranged"))
                 .selected(mode == TileLayoutMode::Arranged)
                 .tooltip("The windows where they sit on your screen, overlaps included; nothing else shows")
                 .on_click(move |_, _, cx| m.update(cx, |r, cx| r.set_tile_layout(TileLayoutMode::Arranged, cx)))

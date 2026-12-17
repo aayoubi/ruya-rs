@@ -11,6 +11,10 @@ pub struct Args {
     /// With `--self-test`: also the checks that click, drag and type (`make test-input`), which
     /// take the foreground. Never while someone is using the machine.
     pub input: bool,
+    /// `--render-ui DIR`: saves a PNG of every surface, in light and dark, into DIR and exits
+    /// (C#: `make ui-renders`). Like the self-test it uses a throwaway settings store and never
+    /// takes the foreground; nothing is excluded from capture while it runs.
+    pub render_ui: Option<String>,
     /// Starts sharing this region (physical px) at once.
     pub share_region: Option<RectI>,
 }
@@ -31,6 +35,10 @@ impl Args {
                 "--demo" => a.demo = true,
                 "--self-test" => a.self_test = true,
                 "--input" => a.input = true,
+                "--render-ui" => match it.next() {
+                    Some(dir) => a.render_ui = Some(dir),
+                    None => tracing::warn!("--render-ui needs a folder; ignored"),
+                },
                 "--share-region" => match it.next().as_deref().and_then(parse_region) {
                     Some(r) => a.share_region = Some(r),
                     None => tracing::warn!("--share-region needs X,Y,W,H with W,H > 0; ignored"),

@@ -1,10 +1,9 @@
 //! `ruya-cli --snapshot EXE OUT.png`: a PNG of each visible top-level window of a process, through
 //! Windows Graphics Capture (what a meeting app would see). For looking at Ruya's own UI.
 
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::Duration;
 
-use ruya_win::capture::{FrameSource, WgcFrameSource, item_for_window};
 use ruya_win::graphics::Gpu;
 use ruya_win::windowing::{enumerator, info};
 use windows::Win32::Foundation::{HWND, LPARAM};
@@ -56,37 +55,14 @@ pub fn run(exe: &str, out: &str, title: Option<&str>) -> Result<usize, String> {
             eprintln!("not {:?}: {}", title.unwrap_or_default(), info::describe(h));
             continue;
         }
-        let src = match item_for_window(h).and_then(|item| WgcFrameSource::new(gpu.clone(), item, false)) {
-            Ok(src) => src,
+        let shot = match ruya_win::capture::snapshot::window(&gpu, h, Duration::from_secs(3), &|| ()) {
+            Ok(s) => s,
             Err(e) => {
-                eprintln!("skipped {:#x}: {}", h.0 as usize, e.message());
+                eprintln!("skipped {:#x}: {e}", h.0 as usize);
                 continue;
             }
         };
-        let (tx, rx) = mpsc::channel();
-        let g = gpu.clone();
-        let tx = std::sync::Mutex::new(tx);
-        src.set_frame_sink(Some(Arc::new(move |f| {
-            let (w, hh) = (f.content_size.width as u32, f.content_size.height as u32);
-            if let Ok(px) = g.read_all(&f.texture) {
-                let _ = tx.lock().unwrap().send((w, hh, ruya_win::graphics::gpu::texture_size(&f.texture).0, px));
-            }
-        })));
-        if let Err(e) = src.start() {
-            eprintln!("skipped {:#x}: {}", h.0 as usize, e.message());
-            continue;
-        }
-        let Ok((w, hh, stride, px)) = rx.recv_timeout(Duration::from_secs(3)) else {
-            eprintln!("no frame from {:#x}", h.0 as usize);
-            continue;
-        };
-        let mut rgba = Vec::with_capacity((w * hh * 4) as usize);
-        for y in 0..hh {
-            for x in 0..w {
-                let p = px[(y * stride + x) as usize]; // 0xAARRGGBB
-                rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8]);
-            }
-        }
+        let (w, hh, rgba) = (shot.width, shot.height, shot.rgba);
         n += 1;
         let path = format!("{stem}-{n}.png");
         image::save_buffer(&path, &rgba, w, hh, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;

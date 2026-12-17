@@ -638,16 +638,20 @@ impl SettingsView {
                                  enabled: bool,
                                  delta: Option<isize>,
                                  cx: &mut Context<Self>| {
-                        Button::new((id, i)).ghost().xsmall().label(icon).tooltip(tip).disabled(!enabled).on_click(cx.listener(
-                            move |this, _, window, cx| {
+                        Button::new((id, i))
+                            .ghost()
+                            .xsmall()
+                            .child(crate::icons::sized(icon, 11.0))
+                            .tooltip(tip)
+                            .disabled(!enabled)
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 match delta {
                                     Some(d) => this.draft.move_scene(i, d),
                                     None => this.draft.delete_scene(i),
                                 }
                                 this.rebuild_scenes(window, cx);
                                 cx.notify();
-                            },
-                        ))
+                            }))
                     };
                     h_flex()
                         .gap_2()
@@ -655,9 +659,9 @@ impl SettingsView {
                         .child(div().w(px(22.)).font_semibold().text_color(t.muted_foreground).child(format!("{}", i + 1)))
                         .child(div().w(px(200.)).child(Input::new(&self.scene_names[i]).small()))
                         .child(muted(t, what).flex_1().min_w_0().truncate())
-                        .child(small("up", "▲", "Move up", i > 0, Some(-1), cx))
-                        .child(small("down", "▼", "Move down", i + 1 < n, Some(1), cx))
-                        .child(small("remove", "✕", "Remove", true, None, cx))
+                        .child(small("up", crate::icons::CHEVRON_UP, "Move up", i > 0, Some(-1), cx))
+                        .child(small("down", crate::icons::CHEVRON_DOWN, "Move down", i + 1 < n, Some(1), cx))
+                        .child(small("remove", crate::icons::CLOSE, "Remove", true, None, cx))
                         .into_any_element()
                 })
                 .collect()

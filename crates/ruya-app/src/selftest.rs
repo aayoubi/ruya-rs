@@ -39,7 +39,8 @@ impl Ui {
     }
 }
 
-pub fn start(demo: bool, input: bool, cx: &mut App) {
+/// A `Ui` whose jobs run on this (the UI) thread, for a driver on another thread.
+pub fn runner(cx: &mut App) -> Ui {
     let (tx, rx) = async_channel::unbounded::<Job>();
     cx.spawn(async move |cx| {
         while let Ok(job) = rx.recv().await {
@@ -47,7 +48,12 @@ pub fn start(demo: bool, input: bool, cx: &mut App) {
         }
     })
     .detach();
-    std::thread::spawn(move || run(demo, input, Ui(tx)));
+    Ui(tx)
+}
+
+pub fn start(demo: bool, input: bool, cx: &mut App) {
+    let ui = runner(cx);
+    std::thread::spawn(move || run(demo, input, ui));
 }
 
 pub fn visible(h: HWND) -> bool {

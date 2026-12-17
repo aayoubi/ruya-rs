@@ -15,6 +15,7 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, M
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::hwnd::outside_app;
+use crate::icons;
 use crate::model::{Ruya, ruya};
 use crate::pickers::{self, Kind};
 
@@ -23,8 +24,6 @@ const ROW: f32 = 32.0;
 const PAD: f32 = 4.0;
 /// A separator: a 1 px line with 4 px above and below.
 const GAP: f32 = 9.0;
-/// Segoe Fluent Icons (Windows 11), as C#'s `Ruya.IconFont`.
-pub const ICON_FONT: &str = "Segoe Fluent Icons";
 
 static MENU: AtomicIsize = AtomicIsize::new(0);
 /// The open menu's rows: label and vertical centre (logical px from the top).
@@ -70,25 +69,25 @@ fn entries(r: &Ruya, panel_visible: bool) -> Vec<Entry> {
     let mut v = vec![
         row(Item::Panel, if panel_visible { "Hide panel" } else { "Show panel" }, None),
         Entry::Separator,
-        row(Item::ShareRegion, format!("{verb} a region…"), Some("\u{E7A8}")),
-        row(Item::ShareWindow, format!("{verb} a window…"), Some("\u{E737}")),
+        row(Item::ShareRegion, format!("{verb} a region…"), Some(icons::REGION)),
+        row(Item::ShareWindow, format!("{verb} a window…"), Some(icons::WINDOW)),
     ];
     if sharing {
         v.push(Entry::Separator);
         let state = r.state();
         for (s, name, icon) in [
-            (PresentationState::Live, "Live", "\u{E768}"),
-            (PresentationState::Frozen, "Frozen", "\u{E769}"),
-            (PresentationState::Covered, "Covered", "\u{ED1A}"),
+            (PresentationState::Live, "Live", icons::LIVE),
+            (PresentationState::Frozen, "Frozen", icons::FROZEN),
+            (PresentationState::Covered, "Covered", icons::COVERED),
         ] {
             v.push(Entry::Row { item: Item::State(s), label: name.into(), icon: Some(icon), checked: s == state });
         }
     }
     v.push(Entry::Separator);
     if sharing {
-        v.push(row(Item::Stop, "Stop mirroring", Some("\u{E71A}")));
+        v.push(row(Item::Stop, "Stop mirroring", Some(icons::STOP)));
     }
-    v.push(row(Item::Settings, "Settings…", Some("\u{E713}")));
+    v.push(row(Item::Settings, "Settings…", Some(icons::SETTINGS)));
     v.push(row(Item::Quit, "Quit Ruya", None));
     v
 }
@@ -198,13 +197,7 @@ impl Render for Menu {
                         .when(lit, |d| d.bg(hover))
                         .hover(move |d| d.bg(hover))
                         .child(
-                            div()
-                                .w(px(16.))
-                                .flex_none()
-                                .font_family(ICON_FONT)
-                                .text_size(px(13.))
-                                .text_color(if *checked { accent } else { muted })
-                                .children(icon.map(|g| g.to_string())),
+                            div().w(px(16.)).flex_none().text_color(if *checked { accent } else { muted }).children(icon.map(icons::icon)),
                         )
                         .child(div().flex_1().when(*checked, |d| d.font_weight(FontWeight::SEMIBOLD)).child(label.clone()))
                         .on_click(move |_, window, cx| choose(item, window, cx))

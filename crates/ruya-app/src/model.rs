@@ -706,6 +706,14 @@ impl Ruya {
     }
 
     /// Grid / As arranged: saves the layout setting; a tiled share follows (the output stays).
+    /// The panel's Follow me button (C#: `FollowMeToggled`): flips and saves the setting.
+    pub fn toggle_follow_me(&mut self, cx: &mut Context<Self>) {
+        self.settings.follow_me = !self.settings.follow_me;
+        self.save();
+        self.session.apply_settings(self.settings.clone());
+        cx.notify();
+    }
+
     pub fn set_tile_layout(&mut self, mode: TileLayoutMode, cx: &mut Context<Self>) {
         if self.settings.tile_layout_mode == mode {
             return;

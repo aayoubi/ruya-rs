@@ -19,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::args::Args;
 use crate::hwnd::outside_app;
+use crate::icons;
 use crate::model::{Ruya, ruya};
 use crate::pickers::{self, Kind};
 
@@ -105,6 +106,14 @@ fn set_visible_rect(h: HWND, at: PointI, size: SizeI) {
     crate::hwnd::place_visible(h, (at.x, at.y, size.width, size.height), crate::hwnd::invisible_border(h));
 }
 
+fn state_icon(s: PresentationState) -> &'static str {
+    match s {
+        PresentationState::Live => icons::LIVE,
+        PresentationState::Frozen => icons::FROZEN,
+        PresentationState::Covered => icons::COVERED,
+    }
+}
+
 fn state_name(s: PresentationState) -> &'static str {
     match s {
         PresentationState::Live => "Live",
@@ -143,12 +152,14 @@ impl Panel {
                 return;
             }
             PanelMode::Full => {
-                let saved = match previous {
-                    Some((PanelMode::Full, was)) => Some(was.top_left()),
-                    Some((PanelMode::Strip, _)) => self.full_rect.map(|r| r.top_left()).or(r.settings.panel_position),
-                    _ => r.settings.panel_position,
-                };
-                PanelPlacement::choose(saved, size, &displays, primary)
+                match previous {
+                    // A height change: a panel on the bottom margin grows upward.
+                    Some((PanelMode::Full, was)) => PanelPlacement::resize(was, size, &displays, primary),
+                    Some((PanelMode::Strip, _)) => {
+                        PanelPlacement::choose(self.full_rect.map(|r| r.top_left()).or(r.settings.panel_position), size, &displays, primary)
+                    }
+                    _ => PanelPlacement::choose(r.settings.panel_position, size, &displays, primary),
+                }
             }
             PanelMode::Strip => {
                 if let Some((PanelMode::Full, was)) = previous {
@@ -244,12 +255,19 @@ impl Render for Panel {
                 // --demo: the audience sees this panel.
                 d.child(div().px(px(7.)).py(px(1.)).border_1().border_color(theme.foreground).rounded(px(4.)).text_xs().child("DEMO"))
             })
-            .child(Button::new("help").ghost().xsmall().label("?").tooltip("Shortcuts").on_click(|_, _, cx| crate::help::toggle(cx)))
+            .child(
+                Button::new("help")
+                    .ghost()
+                    .xsmall()
+                    .child(icons::sized(icons::HELP, 12.0))
+                    .tooltip("Shortcuts")
+                    .on_click(|_, _, cx| crate::help::toggle(cx)),
+            )
             .child(
                 Button::new("settings")
                     .ghost()
                     .xsmall()
-                    .label("⚙")
+                    .child(icons::sized(icons::SETTINGS, 12.0))
                     .tooltip("Settings")
                     .on_click(|_, _, cx| crate::settings::open(None, cx)),
             )
@@ -257,7 +275,7 @@ impl Render for Panel {
                 Button::new("hide")
                     .ghost()
                     .xsmall()
-                    .label("✕")
+                    .child(icons::sized(icons::CLOSE, 11.0))
                     .tooltip(if sharing {
                         format!("Shrink to the strip ({})", keys.show_panel)
                     } else {
@@ -272,7 +290,7 @@ impl Render for Panel {
             Button::new(id)
                 .small()
                 .flex_1()
-                .label(state_name(s))
+                .child(icons::labelled(state_icon(s), state_name(s)))
                 .selected(state == s)
                 .tooltip(tip)
                 .on_click(move |_, _, cx| m.update(cx, |r, cx| r.set_state(s, cx)))
@@ -288,9 +306,16 @@ impl Render for Panel {
             (r.session.zoom_on(), r.session.draw_on(), r.session.spotlight_on(), r.session.redact_on());
         let ink_hex = r.settings.ink_color.clone();
         let can_fit = matches!(r.session.target(), Some(ruya_session::CaptureTarget::Region(_)));
-        let tool = |id: &'static str, label: &'static str, on: bool, tip: String| {
+        // Icon buttons, named in their tooltips (C#: `Tool`).
+        let tool = |id: &'static str, icon: &'static str, name: &str, on: bool, tip: String| {
             let m = model.clone();
-            Button::new(id).xsmall().label(label).selected(on).tooltip(tip).on_click(move |_, _, cx| m.update(cx, |r, cx| r.tool(id, cx)))
+            Button::new(id)
+                .small()
+                .ghost()
+                .child(icons::icon(icon))
+                .selected(on)
+                .tooltip(format!("{name}: {tip}"))
+                .on_click(move |_, _, cx| m.update(cx, |r, cx| r.tool(id, cx)))
         };
         let swatch = Button::new("ink-swatch")
             .xsmall()
@@ -305,37 +330,50 @@ impl Render for Panel {
         let tools = h_flex()
             .flex_wrap()
             .gap_1()
-            .child(tool("zoom", "Zoom", zoom_on, format!("Magnify around the pointer ({})", keys.zoom)))
-            .child(tool("draw", "Draw", draw_on, format!("Then drag; Ctrl, Shift, Alt for shapes ({})", keys.draw)))
+            .child(tool("zoom", icons::ZOOM, "Zoom", zoom_on, format!("magnify around the pointer ({})", keys.zoom)))
+            .child(tool("draw", icons::DRAW, "Draw", draw_on, format!("then drag; Ctrl, Shift, Alt for shapes ({})", keys.draw)))
             .child(swatch)
-            .child(tool("spotlight", "Spotlight", spotlight_on, format!("Dim everything but the pointer ({})", keys.spotlight)))
-            .child(tool("redact", "Redact", redact_on, format!("Then drag over what must be blurred ({})", keys.redact)))
+            .child(tool(
+                "spotlight",
+                icons::SPOTLIGHT,
+                "Spotlight",
+                spotlight_on,
+                format!("dim everything but the pointer ({})", keys.spotlight),
+            ))
+            .child(tool("redact", icons::REDACT, "Redact", redact_on, format!("then drag over what must be blurred ({})", keys.redact)))
             .child(div().w(px(1.)).h(px(18.)).bg(theme.border))
             .when(can_fit, |d| {
-                d.child(tool("fitToWindow", "Fit", false, format!("Fit the region to the window under it ({})", keys.fit_to_window)))
+                d.child(tool(
+                    "fitToWindow",
+                    icons::FIT,
+                    "Fit",
+                    false,
+                    format!("fit the region to the window under it ({})", keys.fit_to_window),
+                ))
             })
             .children(follow);
         let verb = if sharing { "Switch to" } else { "Mirror" };
         let mut share_row = h_flex()
+            .flex_wrap()
             .gap_1()
             .child(
                 Button::new("region")
                     .small()
-                    .label("Region…")
+                    .child(icons::labelled(icons::REGION, "Region…"))
                     .tooltip(format!("{verb} a region you drag"))
                     .on_click(|_, _, cx| pickers::open(Kind::Region, cx)),
             )
             .child(
                 Button::new("window")
                     .small()
-                    .label("Window…")
+                    .child(icons::labelled(icons::WINDOW, "Window…"))
                     .tooltip(format!("{verb} a window you click"))
                     .on_click(|_, _, cx| pickers::open(Kind::Window, cx)),
             )
             .child(
                 Button::new("list")
                     .small()
-                    .label("List ▾")
+                    .child(icons::labelled(icons::WINDOWS, "List"))
                     .tooltip(format!("{verb} a window or screen from a list; tick them for quick switching"))
                     .on_click(|_, _, cx| crate::list::toggle(cx)),
             );
@@ -344,7 +382,7 @@ impl Render for Panel {
             share_row = share_row.child(
                 Button::new(("screen", i))
                     .small()
-                    .label(s.name.clone())
+                    .child(icons::labelled(icons::MONITOR, s.name.clone()))
                     .selected(s.is_shared)
                     .tooltip(format!("{verb} {} ({})", s.name, s.detail))
                     .on_click(move |_, _, cx| m.update(cx, |r, cx| r.share_screen(bounds, cx))),
@@ -374,15 +412,26 @@ impl Render for Panel {
                     Button::new("tiled-chip")
                         .xsmall()
                         .outline()
-                        .label(format!("▦ Tiled ({})", windows.len()))
+                        .child(icons::labelled(icons::TILES, format!("Tiled ({})", windows.len())))
                         .selected(tiled)
                         .tooltip(tip)
                         .on_click(move |_, _, cx| m1.update(cx, |r, cx| r.tile(windows.clone(), cx))),
                 )
         });
         let has_chips = tiled_chip.is_some() || !chips.is_empty();
-        let quick_row = h_flex().flex_wrap().gap_1().children(tiled_chip).children(chips.iter().cloned().enumerate().map(
-            |(i, (item, label, shared))| {
+        // Follow me ⇄ (C#: beside the chips, while a window is ticked): lit while on.
+        let follow_me = r.quick.items().iter().any(|i| matches!(i, SwitchItem::Window(_))).then(|| {
+            let m = model.clone();
+            Button::new("follow-me")
+                .xsmall()
+                .ghost()
+                .child(icons::icon(icons::FOLLOW_ME))
+                .selected(r.settings.follow_me)
+                .tooltip("Follow me: switch to a ticked window when you click or Alt+Tab into it")
+                .on_click(move |_, _, cx| m.update(cx, |r, cx| r.toggle_follow_me(cx)))
+        });
+        let quick_row = h_flex().flex_wrap().gap_1().children(follow_me).children(tiled_chip).children(
+            chips.iter().cloned().enumerate().map(|(i, (item, label, shared))| {
                 let m = model.clone();
                 Button::new(("chip", i))
                     .xsmall()
@@ -391,8 +440,8 @@ impl Render for Panel {
                     .selected(shared)
                     .tooltip("Quick switch")
                     .on_click(move |_, _, cx| m.update(cx, |r, cx| r.switch_to(item, cx)))
-            },
-        ));
+            }),
+        );
         let scenes: Vec<String> = r.settings.scenes.iter().enumerate().map(|(i, sc)| format!("{} {}", i + 1, sc.name)).collect();
         let active_scene = r.active_scene();
         let can_save = sharing && !r.is_tiled_share();
@@ -415,7 +464,7 @@ impl Render for Panel {
                     Button::new("save-scene")
                         .xsmall()
                         .ghost()
-                        .label("＋ Save scene")
+                        .child(icons::labelled(icons::ADD, "Save scene"))
                         .tooltip("Remember what you are sharing now")
                         .on_click(move |_, _, cx| m.update(cx, |r, cx| r.save_scene(cx))),
                 )
@@ -426,21 +475,26 @@ impl Render for Panel {
             .child(
                 Button::new("clear-ink")
                     .small()
-                    .label("Clear ink")
+                    .child(icons::labelled(icons::CLEAR_INK, "Clear ink"))
                     .tooltip(format!("Remove all drawings ({})", keys.clear_ink))
                     .on_click(move |_, _, cx| m3.update(cx, |r, cx| r.tool("clearInk", cx))),
             )
             .child(
                 Button::new("show-output")
                     .small()
-                    .label(if output_shown { "Hide output" } else { "Show output" })
+                    .child(icons::labelled(icons::SHOW_OUTPUT, if output_shown { "Hide output" } else { "Show output" }))
                     .selected(output_shown)
                     .tooltip("Bring the 🟢 Ruya Sharing Window on screen, or park it off-screen again")
                     .on_click(move |_, _, cx| m1.update(cx, |r, cx| r.toggle_output_shown(cx))),
             )
             .child(div().flex_1())
             .child(
-                Button::new("stop").small().danger().label("Stop mirroring").on_click(move |_, _, cx| m2.update(cx, |r, cx| r.stop(cx))),
+                Button::new("stop")
+                    .small()
+                    .danger()
+                    .child(icons::labelled(icons::STOP, "Stop"))
+                    .tooltip("Stop mirroring")
+                    .on_click(move |_, _, cx| m2.update(cx, |r, cx| r.stop(cx))),
             );
 
         let preview = div()
@@ -533,7 +587,7 @@ impl Panel {
                 Button::new("strip-add")
                     .ghost()
                     .small()
-                    .label("⊞")
+                    .child(icons::icon(icons::WINDOWS))
                     .tooltip("Add an app to the share")
                     .on_click(|_, _, cx| crate::list::toggle(cx)),
             )
@@ -542,7 +596,7 @@ impl Panel {
                     .ghost()
                     .small()
                     .h(px(STRIP_BUTTON))
-                    .label("◐")
+                    .child(icons::icon(icons::COVERED))
                     .selected(state == PresentationState::Covered)
                     .tooltip(format!("Hide from the audience ({}) · click again to unhide", keys.toggle_cover))
                     .on_click(move |_, _, cx| m.update(cx, |r, cx| r.toggle(StateToggle::Cover, cx))),
@@ -552,7 +606,7 @@ impl Panel {
                 Button::new("strip-open")
                     .ghost()
                     .small()
-                    .label("‹")
+                    .child(icons::icon(icons::CHEVRON_LEFT))
                     .tooltip(format!("Open Ruya ({})", keys.show_panel))
                     .on_click(|_, _, cx| show(cx)),
             )
@@ -597,7 +651,7 @@ fn follow_button(r: &Ruya, model: &Entity<Ruya>) -> Option<Button> {
     Some(
         Button::new("follow-app")
             .xsmall()
-            .label("⚓")
+            .child(icons::icon(icons::FOLLOW))
             .selected(lit)
             .disabled(!enabled)
             .tooltip(tip)
@@ -651,7 +705,9 @@ pub fn open(args: Args, cx: &mut App) {
                 }
                 crate::hwnd::on_move_end(h, moved_tx);
             });
-            if !demo && let Err(e) = exclusion::exclude(h) {
+            if !exclusion::disabled()
+                && let Err(e) = exclusion::exclude(h)
+            {
                 tracing::error!("panel not excluded from capture: {e}");
             }
             tracing::info!(panel = %info::describe(h), "panel open");
@@ -696,6 +752,8 @@ pub fn open(args: Args, cx: &mut App) {
     show(cx);
     if args.self_test {
         crate::selftest::start(demo, args.input, cx);
+    } else if let Some(dir) = args.render_ui.clone() {
+        crate::render::start(dir, cx);
     }
 }
 

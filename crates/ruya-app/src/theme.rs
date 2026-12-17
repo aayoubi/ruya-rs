@@ -1,7 +1,9 @@
 //! The Ruya look (F10; C#: `Tokens.Light.xaml`, `Tokens.Dark.xaml`): gpui-kit's theme follows
 //! Windows light/dark, then takes Ruya's surface, text and lavender accent colours.
 
-use gpui_kit::component::theme::{Theme, ThemeTokens};
+use std::sync::Mutex;
+
+use gpui_kit::component::theme::{Theme, ThemeMode, ThemeTokens};
 use gpui_kit::*;
 
 fn hex(rgb: u32) -> Hsla {
@@ -12,9 +14,23 @@ fn hex_a(rgb: u32, alpha: f32) -> Hsla {
     hex(rgb).opacity(alpha)
 }
 
-/// Light/dark from Windows, then the Ruya tokens. Call at start-up and when the appearance changes.
+/// Light or dark regardless of Windows (`--render-ui`); `None` follows Windows.
+static FORCED: Mutex<Option<ThemeMode>> = Mutex::new(None);
+
+/// Light or dark from now on, or `None` to follow Windows again; repaints every window.
+pub fn force(mode: Option<ThemeMode>, cx: &mut App) {
+    *FORCED.lock().unwrap_or_else(|e| e.into_inner()) = mode;
+    apply(None, cx);
+    cx.refresh_windows();
+}
+
+/// Light/dark from Windows (or as forced), then the Ruya tokens. Call at start-up and when the
+/// appearance changes.
 pub fn apply(window: Option<&mut Window>, cx: &mut App) {
-    Theme::sync_system_appearance(window, cx);
+    match *FORCED.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some(mode) => Theme::change(mode, window, cx),
+        None => Theme::sync_system_appearance(window, cx),
+    }
     let t = Theme::global_mut(cx);
     let dark = t.is_dark();
     // (surface, card, edge, text, muted, accent, on accent, hover, error)

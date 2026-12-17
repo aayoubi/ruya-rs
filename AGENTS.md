@@ -20,6 +20,7 @@ make check                # fmt check, clippy, tests, Ruya.exe --self-test: run 
 make test-desktop         # tests that open windows on the desktop (no input)
 make test-input           # tests that inject input or take the foreground: the user's to run
 make parity               # every ported C# test has a Rust test of the same name
+make ui-renders           # PNGs of every surface in light and dark (dist/ui/): look at UI changes
 make help
 ```
 

@@ -1,6 +1,7 @@
 //! Captured frames and their sources (C#: `Ruya.Windows/Capture`).
 
 mod fake;
+pub mod snapshot;
 mod wgc;
 
 use std::sync::Arc;

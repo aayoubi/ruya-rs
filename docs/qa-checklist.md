@@ -166,6 +166,7 @@ Most items need a person: `make check`, `make test-desktop` and `make test-input
 - [ ] The tray icon is Ruya's icon (`crates/ruya-app/res/ruya.ico`, also in Explorer and the taskbar); the tray menu is themed, its checked state is marked, and it doesn't appear in the shared picture when it is open over a shared region.
 - [ ] Region and window pickers: the hint is a themed pill; the selection and highlight are lavender.
 - [ ] The output window's ring is lavender, and follows a light/dark switch while sharing.
+- [ ] `make ui-renders` pictures (dist/ui/) look right in both themes.
 - [ ] Audience preview: while sharing, the Sharing card shows what the meeting app gets. Freeze, Cover, zoom, ink and a redaction all show in it within a moment; Settings → General → Audience preview off hides it at once.
 
 ### Edge cases

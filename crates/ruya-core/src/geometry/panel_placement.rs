@@ -49,6 +49,18 @@ impl PanelPlacement {
     }
 }
 
+impl PanelPlacement {
+    /// Where a placed panel goes when its height changes (content wrapping, sharing rows): it keeps
+    /// its top-left, except that a panel sitting on the bottom margin of its work area (or lower)
+    /// keeps its bottom and grows upward, so it never runs into the taskbar. Then pulled into the
+    /// work area as in [`choose`](Self::choose).
+    pub fn resize(was: RectI, panel: SizeI, displays: &[Display], primary_work_area: RectI) -> PointI {
+        let bottom_anchored = display_holding_most(displays, was).is_some_and(|d| was.bottom() >= d.work_area.bottom() - Self::MARGIN);
+        let y = if bottom_anchored { was.bottom() - panel.height } else { was.y };
+        Self::choose(Some(PointI::new(was.x, y)), panel, displays, primary_work_area)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +111,24 @@ mod tests {
     #[test]
     fn saved_across_seam_goes_to_monitor_with_most_of_it() {
         assert_eq!(PointI::new(-300, 40), choose(Some((-250, 40)), &[PRIMARY, LEFT]));
+    }
+
+    #[test]
+    fn resize_on_the_bottom_margin_grows_upward() {
+        let was = RectI::new(1604, 904, 300, 120); // the default spot: bottom-right, 16 px margin
+        let p = PanelPlacement::resize(was, SizeI::new(300, 200), &[PRIMARY], PRIMARY.work_area);
+        assert_eq!(PointI::new(1604, 824), p);
+    }
+
+    #[test]
+    fn resize_elsewhere_keeps_the_top_left() {
+        let was = RectI::new(100, 100, 300, 120);
+        assert_eq!(PointI::new(100, 100), PanelPlacement::resize(was, SizeI::new(300, 200), &[PRIMARY], PRIMARY.work_area));
+    }
+
+    #[test]
+    fn resize_shrinking_on_the_bottom_margin_keeps_the_bottom() {
+        let was = RectI::new(1604, 824, 300, 200);
+        assert_eq!(PointI::new(1604, 904), PanelPlacement::resize(was, SizeI::new(300, 120), &[PRIMARY], PRIMARY.work_area));
     }
 }
