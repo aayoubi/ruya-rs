@@ -300,6 +300,38 @@ fn run(demo: bool, input: bool, ui: Ui) {
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Live, cx)));
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Live, "back to Live");
 
+    // --- the tray menu (F7), opened without the foreground (picking from it is in --input)
+    let front = info::foreground();
+    let (ax, ay) = (wa.right - 60, wa.bottom);
+    ui.run(move |cx| crate::menu::open_at(ax, ay, false, cx));
+    check(wait(|| crate::menu::hwnd().is_some_and(visible), 3000), "the tray menu opens");
+    let menu = crate::menu::hwnd().unwrap_or_default();
+    let labels: Vec<String> = crate::menu::rows().into_iter().map(|(l, _)| l).collect();
+    check(
+        labels
+            == [
+                "Hide panel",
+                "Switch to a region…",
+                "Switch to a window…",
+                "Live",
+                "Frozen",
+                "Covered",
+                "Stop sharing",
+                "Settings…",
+                "Quit Ruya",
+            ],
+        &format!("its rows while sharing ({labels:?})"),
+    );
+    check(round_corners(menu), "it has Windows 11's rounded corners");
+    let m = rect(menu);
+    check(m.right() <= wa.right && m.bottom() <= wa.bottom, &format!("it stays inside the work area ({m:?})"));
+    check(info::foreground() == front, "opening it inactive left the foreground alone");
+    pause("menu");
+    unsafe {
+        let _ = PostMessageW(Some(menu), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+    check(wait(|| !visible(menu), 2000), "it closes");
+
     // --- scenes (F2)
     let before_scene = height(panel);
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.save_scene(cx)));
@@ -616,4 +648,14 @@ fn run(demo: bool, input: bool, ui: Ui) {
         t.remove();
     }
     std::process::exit(if fails == 0 { 0 } else { 1 });
+}
+
+/// DWM rounds the window (`DWMWA_WINDOW_CORNER_PREFERENCE` = round).
+fn round_corners(h: HWND) -> bool {
+    use windows::Win32::Graphics::Dwm::{
+        DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute,
+    };
+    let mut v = DWM_WINDOW_CORNER_PREFERENCE(0);
+    let ok = unsafe { DwmGetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &mut v as *mut _ as *mut _, 4) }.is_ok();
+    ok && v == DWMWCP_ROUND
 }

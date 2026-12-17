@@ -181,8 +181,8 @@ pub fn run(ui: &Ui, check: &mut dyn FnMut(bool, &str)) {
     let menu = crate::menu::hwnd().unwrap_or_default();
     let m = rect(menu);
     let scale = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(menu) } as f32 / 96.0;
-    // Rows: Show/Hide panel, Share region, Share window, Live, Frozen, Covered, Stop, Quit.
-    let frozen = PointI::new(m.x + m.width / 2, m.y + ((crate::menu::PAD + crate::menu::ROW * 4.5) * scale) as i32);
+    let row = crate::menu::rows().into_iter().find(|(l, _)| l == "Frozen").map_or(0.0, |(_, y)| y);
+    let frozen = PointI::new(m.x + m.width / 2, m.y + (row * scale) as i32);
     click(frozen);
     check(wait(|| ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Frozen, 2000), "picking Frozen in the menu freezes");
     check(wait(|| !visible(menu), 2000), "and closes the menu");

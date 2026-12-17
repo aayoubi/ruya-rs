@@ -4,6 +4,10 @@ All notable changes to Ruya (Rust). The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Changed
+
+- **Tray menu**: the C# menu's look, in Windows 11's style. It has rounded corners with the menu shadow, Segoe Fluent icons, separators between groups, and the current state in the accent colour and bold. ↑ ↓ and Enter work as in a native menu.
+
 ## [0.1.0] - 2026-12-15
 
 The first build of the Rust + gpui-kit port of Ruya for Windows. It aims at the C# app's feature set (C# `CHANGELOG.md`, up to the panel strip, ink undo and As arranged sharing); `docs/04-implementation-plan.md` records each milestone, and `docs/qa-checklist.md` what is still to be checked by hand.
