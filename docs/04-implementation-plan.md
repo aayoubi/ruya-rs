@@ -323,6 +323,7 @@ A normal gpui-kit window (S8):
 - The Follow me (⇄) button beside the quick-switch chips (it was only in Settings).
 - `make ui-renders` (`Ruya.exe --render-ui DIR`, the M5 leftover): 15 surfaces in light and dark, through in-process WGC (`ruya_win::capture::snapshot`, shared with `ruya-cli --snapshot`).
 - `PanelPlacement::resize`: a panel on the bottom margin grows upward when its height changes, instead of running into the taskbar (C# keeps the top-left).
+- The panel has the C# look (`crates/ruya-app/src/look.rs`: header pill, primary and card buttons, pills, round tools, chips, segments, cards, badge). It has an idle layout like C#'s at 260 DIPs and the sharing layout at 340, with DWM rounded corners. `PanelPlacement::resize` also keeps the right edge of a panel on the right margin. Not ported: C#'s motion (the sliding state fill, the LIVE pulse, the fade-in), and Mica in Settings.
 - `make parity` still lists 7 App and Windows tests as "later milestone". 4 of them are ported under shorter names in `ruya-win/tests/overlays.rs`, which the check does not search.
 
 **Total: about 23–32 weeks.** A daily driver (M0–M5) comes at about 12–15 weeks; M6 and M7 bring it to the feature set most presenters use.

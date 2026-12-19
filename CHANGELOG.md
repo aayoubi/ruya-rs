@@ -10,6 +10,12 @@ All notable changes to Ruya (Rust). The format follows [Keep a Changelog](https:
 - **The output window is titled "🟢 Ruya Sharing Window"** (was "Sharing Region"), so it is easy to spot in the meeting app's window picker.
 - **The window list puts the windows you used most recently first**, a just-minimised one included; the rest follow in stacking order.
 - **Icons**: the panel, strip, window list and Settings use Segoe Fluent icons like the C# app, instead of text symbols. The tools (zoom, draw, spotlight, redact, fit, follow) are icon buttons named in their tooltips; the panel's Stop says **Stop**.
+- **The panel has the C# app's look** (C# spec `2026-11-30-ui-polish-design.md`). It has Windows 11 rounded corners and shadow, and a graphite header pill with the dot logo and the RUYA wordmark.
+  - Idle, it is narrower: **Mirror region** is the primary button, **Mirror window** has a ▾ for the list, then **Mirror screen** (one screen starts at once; several open the list) and Settings as a quiet footer.
+  - While sharing, a card shows the preview, what is mirrored and a LIVE / FROZEN / COVERED badge, under the Quick switch and Scenes captions with their chips.
+  - Live / Frozen / Covered are segments. The tools, and switching to a region, a window or the list, are round icon buttons on one card. Clear ink and Show output are pills, and Stop is a graphite pill with a red icon. A hint line shows the freeze and cover hotkeys.
+  - The lit Frozen or Covered segment now turns itself off, as its hotkey does.
+  - A panel on the right margin keeps its right edge when its width changes.
 
 ### Added
 

@@ -169,6 +169,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
     let log_ok = std::fs::read_dir(crate::logging::log_dir()).map(|d| d.count() > 0).unwrap_or(false);
     check(log_ok, "log file written");
     let idle_height = height(panel);
+    let idle_width = r.width;
     let settings = ui.run(|cx| ruya(cx).read(cx).settings_path());
     check(
         settings.as_ref().is_some_and(|p| p.to_string_lossy().contains("ruya-selftest")),
@@ -190,6 +191,10 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(
         wait(|| height(panel) > idle_height, 3000),
         &format!("the panel grows for the sharing controls ({idle_height} → {})", height(panel)),
+    );
+    check(
+        rect(panel).width > idle_width && rect(panel).right() == wa.right - m,
+        &format!("it widens for the preview and keeps its right edge ({idle_width} → {:?})", rect(panel)),
     );
     let preview = wait(|| ui.run(|cx| ruya(cx).read(cx).preview_seq) > 0, 3000);
     check(preview, "the panel gets audience previews");
@@ -635,7 +640,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(!ui.run(|cx| ruya(cx).read(cx).is_sharing()), "Stop sharing stops");
     check(wait(|| !visible(frame), 2000), "the frame goes with it");
     check(wait(|| !unsafe { IsWindow(Some(out)).as_bool() }, 3000), "the sharing window is gone");
-    check(wait(|| rect(panel).width == full.width, 3000), "stopping reopens the full panel");
+    check(wait(|| rect(panel).width == idle_width, 3000), &format!("stopping reopens the full panel, idle ({:?})", rect(panel)));
     check(
         wait(|| height(panel) < sharing_height, 3000),
         &format!("the panel drops its sharing rows ({sharing_height} → {})", height(panel)),

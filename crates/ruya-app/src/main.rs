@@ -12,6 +12,7 @@ mod hwnd;
 mod icons;
 mod list;
 mod logging;
+mod look;
 mod menu;
 mod model;
 mod panel;

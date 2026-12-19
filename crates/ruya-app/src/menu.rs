@@ -10,7 +10,6 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ruya_core::presentation::PresentationState;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -241,7 +240,8 @@ pub fn open_at(x: i32, y: i32, active: bool, cx: &mut App) {
             let edge = cx.theme().border;
             let scale = window.scale_factor();
             outside_app(cx, move || {
-                round(h, edge);
+                // Windows 11's menu look: rounded corners and shadow, a 1 px edge (C#: `CornerRadius="8"`, `EdgeBrush`).
+                crate::hwnd::corners(h, true, Some(edge));
                 // A title for tools and screen readers; GPUI would draw a caption for its own.
                 unsafe {
                     let _ = SetWindowTextW(h, windows::core::w!("Ruya menu"));
@@ -282,19 +282,6 @@ fn place(h: HWND, x: i32, y: i32, w: i32, hgt: i32) {
         let nx = x.min(wa.right - w).max(wa.left);
         let ny = if y - hgt >= wa.top { y - hgt } else { y.min(wa.bottom - hgt) };
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), nx, ny, w, hgt, SWP_NOACTIVATE);
-    }
-}
-
-/// Windows 11's own menu look: rounded corners with the menu shadow, and a 1 px border in Ruya's
-/// edge colour (C#: `CornerRadius="8"`, `EdgeBrush`).
-fn round(h: HWND, edge: Hsla) {
-    let c = edge.to_rgb();
-    let colorref = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let border = colorref(c.r) | (colorref(c.g) << 8) | (colorref(c.b) << 16);
-    unsafe {
-        let corner = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of_val(&corner) as u32);
-        let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &border as *const _ as *const _, 4);
     }
 }
 

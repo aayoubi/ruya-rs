@@ -50,14 +50,17 @@ impl PanelPlacement {
 }
 
 impl PanelPlacement {
-    /// Where a placed panel goes when its height changes (content wrapping, sharing rows): it keeps
+    /// Where a placed panel goes when its size changes (idle ⇄ sharing, content wrapping): it keeps
     /// its top-left, except that a panel sitting on the bottom margin of its work area (or lower)
-    /// keeps its bottom and grows upward, so it never runs into the taskbar. Then pulled into the
-    /// work area as in [`choose`](Self::choose).
+    /// keeps its bottom and grows upward, so it never runs into the taskbar, and one on the right
+    /// margin keeps its right edge. Then pulled into the work area as in [`choose`](Self::choose).
     pub fn resize(was: RectI, panel: SizeI, displays: &[Display], primary_work_area: RectI) -> PointI {
-        let bottom_anchored = display_holding_most(displays, was).is_some_and(|d| was.bottom() >= d.work_area.bottom() - Self::MARGIN);
+        let area = display_holding_most(displays, was).map(|d| d.work_area);
+        let bottom_anchored = area.is_some_and(|a| was.bottom() >= a.bottom() - Self::MARGIN);
+        let right_anchored = area.is_some_and(|a| was.right() >= a.right() - Self::MARGIN);
         let y = if bottom_anchored { was.bottom() - panel.height } else { was.y };
-        Self::choose(Some(PointI::new(was.x, y)), panel, displays, primary_work_area)
+        let x = if right_anchored { was.right() - panel.width } else { was.x };
+        Self::choose(Some(PointI::new(x, y)), panel, displays, primary_work_area)
     }
 }
 
@@ -130,5 +133,13 @@ mod tests {
     fn resize_shrinking_on_the_bottom_margin_keeps_the_bottom() {
         let was = RectI::new(1604, 824, 300, 200);
         assert_eq!(PointI::new(1604, 904), PanelPlacement::resize(was, SizeI::new(300, 120), &[PRIMARY], PRIMARY.work_area));
+    }
+
+    #[test]
+    fn resize_on_the_right_margin_keeps_the_right_edge() {
+        let was = RectI::new(1644, 904, 260, 120); // bottom-right: the idle panel
+        assert_eq!(PointI::new(1564, 824), PanelPlacement::resize(was, SizeI::new(340, 200), &[PRIMARY], PRIMARY.work_area));
+        let was = RectI::new(1604, 100, 300, 120); // on the right margin, high up
+        assert_eq!(PointI::new(1644, 100), PanelPlacement::resize(was, SizeI::new(260, 120), &[PRIMARY], PRIMARY.work_area));
     }
 }

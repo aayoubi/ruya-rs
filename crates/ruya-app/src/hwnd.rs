@@ -60,3 +60,21 @@ pub fn place_visible(hwnd: HWND, (x, y, w, h): (i32, i32, i32, i32), (l, t, r, b
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x - l, y - t, w + l + r, h + t + b, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
+
+/// Windows 11's rounded corners and shadow for a borderless window (DWM), or square corners; and
+/// DWM's one-pixel border in `edge`.
+pub fn corners(h: HWND, round: bool, edge: Option<gpui_kit::Hsla>) {
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+    let corner = if round { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
+    unsafe {
+        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of_val(&corner) as u32);
+        if let Some(edge) = edge {
+            let c = edge.to_rgb();
+            let colorref = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+            let border = colorref(c.r) | (colorref(c.g) << 8) | (colorref(c.b) << 16);
+            let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &border as *const _ as *const _, 4);
+        }
+    }
+}
