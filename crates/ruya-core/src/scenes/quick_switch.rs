@@ -59,6 +59,14 @@ impl QuickSwitch {
         self.items.contains(item)
     }
 
+    /// Moves the item at `from` to `to` (dragging a chip); out-of-range indexes change nothing.
+    pub fn move_item(&mut self, from: usize, to: usize) {
+        if from < self.items.len() && to < self.items.len() && from != to {
+            let item = self.items.remove(from);
+            self.items.insert(to, item);
+        }
+    }
+
     /// Adds the item at the end, or removes it. True when it is now in the list.
     pub fn toggle(&mut self, item: SwitchItem) -> bool {
         if let Some(i) = self.items.iter().position(|x| *x == item) {
@@ -174,5 +182,20 @@ mod tests {
         assert!(q.region().is_some());
         assert!(q.prune(|_| true, &[MAIN]));
         assert_eq!(None, q.region());
+    }
+
+    #[test]
+    fn a_dragged_chip_moves_to_where_it_is_dropped() {
+        let (a, b, c) = (SwitchItem::Window(WindowId(1)), SwitchItem::Window(WindowId(2)), SwitchItem::Window(WindowId(3)));
+        let mut q = QuickSwitch::new();
+        for i in [a, b, c] {
+            q.toggle(i);
+        }
+        q.move_item(0, 2);
+        assert_eq!(q.items(), [b, c, a]);
+        q.move_item(2, 0);
+        assert_eq!(q.items(), [a, b, c]);
+        q.move_item(1, 9);
+        assert_eq!(q.items(), [a, b, c]);
     }
 }

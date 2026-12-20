@@ -116,6 +116,9 @@ fn run(dir: &str, ui: &Ui) -> Result<usize, String> {
 
         // --- idle
         ui.run(crate::panel::show);
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.restart_tour(cx)));
+        shots.take(&format!("panel-tour-{name}"), crate::panel::hwnd)?;
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.end_tour(cx)));
         shots.take(&format!("panel-idle-{name}"), crate::panel::hwnd)?;
         let (ax, ay) = (wa.right - 60, wa.bottom);
         ui.run(move |cx| crate::menu::open_at(ax, ay, false, cx));
@@ -149,6 +152,11 @@ fn run(dir: &str, ui: &Ui) -> Result<usize, String> {
         ui.run(|cx| ruya(cx).update(cx, |r, cx| r.notify("The shared monitor was disconnected.", cx)));
         shots.take(&format!("panel-notice-{name}"), crate::panel::hwnd)?;
         ui.run(|cx| ruya(cx).update(cx, |r, cx| r.dismiss_notice(cx)));
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.save_scene(cx))); // a scene, with its thumbnail
+        shots.take(&format!("panel-scenes-{name}"), crate::panel::hwnd)?;
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle_compact(cx)));
+        shots.take(&format!("panel-compact-{name}"), crate::panel::hwnd)?;
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle_compact(cx)));
         ui.run(|cx| crate::menu::open_here(crate::menu::Source::Screens, cx));
         shots.take(&format!("menu-screens-{name}"), crate::menu::hwnd)?;
         ui.run(crate::menu::close);

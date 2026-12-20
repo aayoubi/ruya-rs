@@ -168,6 +168,18 @@ fn run(demo: bool, input: bool, ui: Ui) {
     check(crate::tray().is_some(), "tray icon created");
     let log_ok = std::fs::read_dir(crate::logging::log_dir()).map(|d| d.count() > 0).unwrap_or(false);
     check(log_ok, "log file written");
+    // The first run's welcome tour (Rust only): on the idle panel until finished or skipped.
+    check(ui.run(|cx| ruya(cx).read(cx).tour_step) == Some(0), "first run: the welcome tour shows on the idle panel");
+    let with_tour = height(panel);
+    for _ in 0..ruya_core::tips::TOUR.len() {
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.tour_next(cx)));
+    }
+    let (step, done) = ui.run(|cx| {
+        let r = ruya(cx).read(cx);
+        (r.tour_step, r.settings.tour_done)
+    });
+    check(step.is_none() && done, &format!("its last Next ends it for good (step {step:?}, done {done})"));
+    check(wait(|| height(panel) < with_tour, 2000), &format!("and the panel shrinks ({with_tour} → {})", height(panel)));
     let idle_height = height(panel);
     let idle_width = r.width;
     let settings = ui.run(|cx| ruya(cx).read(cx).settings_path());
@@ -203,6 +215,8 @@ fn run(demo: bool, input: bool, ui: Ui) {
         (r.share_tip, r.show_hint)
     });
     check(tip && hint, &format!("the panel reminds to share Ruya's window, with the hotkey hint (tip {tip}, hint {hint})"));
+    let since = ui.run(|cx| ruya(cx).read(cx).sharing_since);
+    check(since.is_some(), "the badge's clock started");
     // Screen readers (UI Automation) name every button: the panel's own controls aren't gpui-kit's.
     // GPUI builds its accessibility tree once asked (the first request only switches it on).
     let deadline = Instant::now() + Duration::from_secs(4);
@@ -225,6 +239,16 @@ fn run(demo: bool, input: bool, ui: Ui) {
         Err(e) => check(false, &format!("UI Automation reads the panel ({e})")),
     }
     check(info::foreground() == before || before.is_invalid(), "starting a share left the foreground alone");
+
+    // The compact panel: no preview, no tool card; back to full.
+    let full = height(panel);
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle_compact(cx)));
+    check(
+        wait(|| height(panel) + 150 < full, 2000),
+        &format!("the compact panel drops the preview and the tools ({full} → {})", height(panel)),
+    );
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle_compact(cx)));
+    check(wait(|| height(panel) == full, 2000), "and the full panel has them back");
 
     let sharing_height = height(panel);
 
@@ -385,6 +409,25 @@ fn run(demo: bool, input: bool, ui: Ui) {
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.activate_scene(0, cx)));
     let back = ui.run(|cx| ruya(cx).read(cx).session.target().cloned());
     check(matches!(back, Some(ruya_session::CaptureTarget::Region(t)) if t.region == region), "its chip shares the scene again");
+    // Thumbnails (Rust only), beside the throwaway settings; dragging a scene chip renumbers it.
+    let thumb = ui.run(|cx| {
+        let r = ruya(cx).read(cx);
+        r.settings.scenes.first().and_then(|sc| r.thumbnail_path(sc))
+    });
+    check(
+        thumb.as_ref().is_some_and(|p| p.exists() && p.to_string_lossy().contains("ruya-selftest")),
+        &format!("the scene keeps a thumbnail of the preview, in the self-test's folder ({thumb:?})"),
+    );
+    ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.share_screen(primary, cx)));
+    wait(|| ui.run(|cx| ruya(cx).read(cx).preview_seq) > 0, 2000);
+    std::thread::sleep(Duration::from_millis(300));
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.save_scene(cx)));
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.move_scene(1, 0, cx)));
+    let kinds = ui.run(|cx| ruya(cx).read(cx).settings.scenes.iter().map(|s| s.region).collect::<Vec<_>>());
+    check(kinds == [Some(primary), Some(region)], &format!("a dragged scene takes its new number ({kinds:?})"));
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.activate_scene(1, cx)));
+    let back = ui.run(|cx| ruya(cx).read(cx).session.target().cloned());
+    check(matches!(back, Some(ruya_session::CaptureTarget::Region(t)) if t.region == region), "and shares its scene under it");
 
     // --- the window list (A6)
     ui.run(crate::list::open);

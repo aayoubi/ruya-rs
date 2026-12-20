@@ -137,7 +137,14 @@ fn enums_read_in_any_case_or_as_numbers() {
 
 #[test]
 fn rust_only_fields_are_written_when_set_and_read_back() {
-    let s = AppSettings { hide_share_reminder: true, hide_teams_suggestion: true, sharing_hints_shown: 3, ..AppSettings::default() };
+    let s = AppSettings {
+        hide_share_reminder: true,
+        hide_teams_suggestion: true,
+        sharing_hints_shown: 3,
+        compact_panel: true,
+        tour_done: true,
+        ..AppSettings::default()
+    };
     let json = to_json(&s);
     assert!(json.contains("\"hideShareReminder\": true") && json.contains("\"sharingHintsShown\": 3"), "{json}");
     assert_eq!(s, from_json(&json).unwrap());

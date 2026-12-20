@@ -182,6 +182,12 @@ pub struct AppSettings {
     /// How many shares have shown the panel's hotkey hint (Rust only; it stops at `tips::HINT_SHARES`).
     #[serde(skip_serializing_if = "is_zero")]
     pub sharing_hints_shown: i32,
+    /// The compact panel while sharing: no preview, no tool card (Rust only; written only when set).
+    #[serde(skip_serializing_if = "is_false")]
+    pub compact_panel: bool,
+    /// The first-run tour was finished or skipped (Rust only; written only when set).
+    #[serde(skip_serializing_if = "is_false")]
+    pub tour_done: bool,
     pub tile_layout_mode: TileLayoutMode,
     /// Which hotkey defaults this file has been upgraded to; a file without it (0) still holds the
     /// Win+Alt+Space/H/X defaults, which loading upgrades once.
@@ -224,6 +230,8 @@ impl Default for AppSettings {
             hide_share_reminder: false,
             hide_teams_suggestion: false,
             sharing_hints_shown: 0,
+            compact_panel: false,
+            tour_done: false,
             tile_layout_mode: TileLayoutMode::Grid,
             hotkey_defaults_version: HotkeyMigration::CURRENT_DEFAULTS_VERSION,
             panel_position: None,

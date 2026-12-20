@@ -85,6 +85,9 @@ struct Panel {
     placed: Option<(PanelMode, RectI)>,
     /// Where the full panel was before it became the strip.
     full_rect: Option<RectI>,
+    /// Scene thumbnails by file name (None: no file), reloaded when the model writes one.
+    thumbs: std::collections::HashMap<String, Option<Arc<RenderImage>>>,
+    thumbs_seq: usize,
     _observe: Subscription,
 }
 
@@ -210,6 +213,20 @@ impl Panel {
         self.fit(cx);
     }
 
+    /// Loads the scenes' thumbnails (small files, read once each; again after one is written).
+    fn sync_thumbs(&mut self, cx: &mut Context<Self>) {
+        let r = self.ruya.read(cx);
+        if r.thumbs_seq != self.thumbs_seq {
+            self.thumbs_seq = r.thumbs_seq;
+            self.thumbs.clear();
+        }
+        let paths: Vec<_> = r.settings.scenes.iter().filter_map(|sc| r.thumbnail_path(sc)).collect();
+        for path in paths {
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            self.thumbs.entry(name).or_insert_with(|| crate::thumbnails::load(&path));
+        }
+    }
+
     fn sync_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let r = self.ruya.read(cx);
         let seq = r.preview_seq;
@@ -235,6 +252,7 @@ impl Render for Panel {
             return self.render_strip(cx).into_any_element();
         }
         self.sync_preview(window, cx);
+        self.sync_thumbs(cx);
         let l = Look::of(cx);
         let r = self.ruya.read(cx);
         let keys = r.settings.hotkeys.clone();
@@ -242,7 +260,19 @@ impl Render for Panel {
 
         // Header: the graphite pill with the dot logo and wordmark, then ? (⚙ while sharing: idle has
         // Settings at the foot) and ✕.
-        let mut header_tools = vec![look::header_tool(&l, "help", icons::HELP, "Shortcuts", |_, _, cx| crate::help::toggle(cx))];
+        let mut header_tools = Vec::new();
+        if sharing {
+            let compact = r.settings.compact_panel;
+            let m = self.ruya.clone();
+            header_tools.push(look::header_tool(
+                &l,
+                "compact",
+                if compact { icons::CHEVRON_DOWN } else { icons::CHEVRON_UP },
+                if compact { "Full panel: the preview and the tools" } else { "Compact panel: hide the preview and the tools" },
+                move |_, _, cx| m.update(cx, |r, cx| r.toggle_compact(cx)),
+            ));
+        }
+        header_tools.push(look::header_tool(&l, "help", icons::HELP, "Shortcuts", |_, _, cx| crate::help::toggle(cx)));
         if sharing {
             header_tools.push(look::header_tool(&l, "settings", icons::SETTINGS, "Settings", |_, _, cx| crate::settings::open(None, cx)));
         }
@@ -264,8 +294,12 @@ impl Render for Panel {
         });
         let header = look::header_pill(&l, demo, header_tools);
 
-        let notice = r.notice.clone().map(|n| self.notice(&l, n));
-        let share_tip = (sharing && r.share_tip).then(|| self.share_tip(&l));
+        let notice = r.notice.clone().map(|n| {
+            let id = SharedString::from(format!("notice-{}", n.text));
+            look::arrive(self.notice(&l, n), id)
+        });
+        let share_tip = (sharing && r.share_tip).then(|| look::arrive(self.share_tip(&l), "share-tip"));
+        let tour = r.tour_step.filter(|_| !sharing).map(|i| look::arrive(self.tour(&l, i), ("tour", i)));
         let now_sharing = sharing.then(|| self.now_sharing(&l, cx));
         let quick = self.quick_switch(&l, cx);
         let controls = if sharing { self.sharing_controls(&l, cx) } else { self.idle_actions(&l, cx) };
@@ -277,6 +311,7 @@ impl Render for Panel {
             .pb(px(PAD_BOTTOM))
             .gap(px(GAP))
             .child(header)
+            .children(tour)
             .children(share_tip)
             .children(now_sharing)
             .children(quick)
@@ -312,6 +347,55 @@ impl Panel {
 
     /// The reminder after a share starts: the meeting app must share Ruya's window (a new one
     /// each time mirroring starts). Show output brings it on screen to pick; ✕ dismisses.
+    fn tour(&self, l: &Look, step: usize) -> Div {
+        let (title, text) = ruya_core::tips::TOUR[step];
+        let last = step + 1 == ruya_core::tips::TOUR.len();
+        let (m1, m2) = (self.ruya.clone(), self.ruya.clone());
+        let dots = h_flex().gap(px(4.)).children(
+            (0..ruya_core::tips::TOUR.len())
+                .map(|i| div().size(px(6.)).rounded_full().bg(if i == step { l.accent } else { l.accent.opacity(0.3) })),
+        );
+        v_flex()
+            .gap(px(6.))
+            .p(px(10.))
+            .rounded(px(10.))
+            .bg(l.accent.opacity(0.12))
+            .border_1()
+            .border_color(l.accent.opacity(0.45))
+            .child(
+                h_flex()
+                    .items_center()
+                    .child(look::caption(l, format!("Welcome · {} of {}", step + 1, ruya_core::tips::TOUR.len())).flex_1())
+                    .child(dots),
+            )
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(div().text_size(px(12.)).text_color(l.muted).child(text))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .child(
+                        look::accent_pill(l, "tour-next", if last { "Done" } else { "Next" }, "The next tip", move |_, _, cx| {
+                            m1.update(cx, |r, cx| r.tour_next(cx))
+                        })
+                        .h(px(26.)),
+                    )
+                    .when(!last, |d| {
+                        d.child(
+                            look::pill(
+                                l,
+                                "tour-skip",
+                                None,
+                                "Skip",
+                                false,
+                                "Skip the tour (Settings › General shows it again)",
+                                move |_, _, cx| m2.update(cx, |r, cx| r.end_tour(cx)),
+                            )
+                            .h(px(26.)),
+                        )
+                    }),
+            )
+    }
+
     fn share_tip(&self, l: &Look) -> Div {
         let (m1, m2) = (self.ruya.clone(), self.ruya.clone());
         div()
@@ -454,6 +538,7 @@ impl Panel {
             Some(ruya_session::CaptureTarget::Tiled(_)) => icons::TILES,
             _ => icons::REGION,
         };
+        let elapsed = ruya_core::tips::format_elapsed(r.sharing_since.map_or(0, |t| t.elapsed().as_secs()));
         let (badge, dot) = match r.state() {
             PresentationState::Live => ("LIVE", true),
             PresentationState::Frozen => ("FROZEN", false),
@@ -461,7 +546,7 @@ impl Panel {
         };
         let output_shown = r.session.output_shown();
         let m = self.ruya.clone();
-        let preview = r.session.preview_enabled().then(|| {
+        let preview = (r.session.preview_enabled() && !r.settings.compact_panel).then(|| {
             let edge = l.accent;
             div()
                 .id("preview")
@@ -517,7 +602,7 @@ impl Panel {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(r.sharing_line().unwrap_or_default()),
                 )
-                .child(look::badge(l, badge, dot)),
+                .child(look::badge(l, format!("{badge} · {elapsed}"), dot)),
         )
     }
 
@@ -577,9 +662,15 @@ impl Panel {
                     SwitchItem::Window(w) => crate::app_icons::element(Some(w), icons::WINDOW, 14., cx),
                     SwitchItem::Screen(_) => icons::sized(icons::MONITOR, 11.).into_any_element(),
                 };
-                look::chip(l, ("chip", i), Some(icon), label, shared, "Quick switch", move |_, _, cx| {
+                let m2 = model.clone();
+                let ghost = Ghost::new(l, label.clone());
+                let accent = l.accent;
+                look::chip(l, ("chip", i), Some(icon), label, shared, "Quick switch · drag to reorder", move |_, _, cx| {
                     m.update(cx, |r, cx| r.switch_to(item, cx))
                 })
+                .on_drag(ChipDrag(i), move |_, _, _, cx| cx.new(|_| ghost.clone()))
+                .drag_over::<ChipDrag>(move |s, _, _, _| s.border_color(accent))
+                .on_drop(move |d: &ChipDrag, _, cx| m2.update(cx, |r, cx| r.move_chip(d.0, i, cx)))
             },
         ));
         Some(
@@ -724,7 +815,7 @@ impl Panel {
                 .pl(px(2.))
                 .child(format!("{} freeze · {} hide", keys.toggle_freeze, keys.toggle_cover))
         });
-        v_flex().gap(px(GAP)).child(states).child(tools).child(actions).children(hint)
+        v_flex().gap(px(GAP)).child(states).when(!r.settings.compact_panel, |d| d.child(tools)).child(actions).children(hint)
     }
 
     /// Scenes (C#: `_scenesSection`): one chip each, once there are some (Save scene is on the
@@ -737,17 +828,41 @@ impl Panel {
         }
         let active = r.active_scene();
         let model = self.ruya.clone();
-        let row = h_flex().flex_wrap().gap(px(5.)).children(names.into_iter().enumerate().map(|(i, label)| {
-            let m = model.clone();
+        let thumbs: Vec<Option<Arc<RenderImage>>> = r
+            .settings
+            .scenes
+            .iter()
+            .map(|sc| {
+                let name = r.thumbnail_path(sc)?.file_name()?.to_string_lossy().to_string();
+                self.thumbs.get(&name).cloned().flatten()
+            })
+            .collect();
+        let row = h_flex().flex_wrap().gap(px(5.)).children(names.into_iter().zip(thumbs).enumerate().map(|(i, (label, thumb))| {
+            let (m, m2) = (model.clone(), model.clone());
+            let ghost = Ghost::new(l, label.clone());
+            let accent = l.accent;
+            let icon = thumb.map(|t| {
+                div()
+                    .w(px(28.))
+                    .h(px(16.))
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .child(img(ImageSource::Render(t)).size_full().object_fit(ObjectFit::Cover))
+                    .into_any_element()
+            });
             look::chip(
                 l,
                 ("scene", i),
-                None,
+                icon,
                 label,
                 active == Some(i),
-                format!("Share this scene (Alt+Shift+{})", i + 1),
+                format!("Share this scene (Alt+Shift+{}) · drag to reorder", i + 1),
                 move |_, _, cx| m.update(cx, |r, cx| r.activate_scene(i, cx)),
             )
+            .pl(px(6.))
+            .on_drag(SceneDrag(i), move |_, _, _, cx| cx.new(|_| ghost.clone()))
+            .drag_over::<SceneDrag>(move |s, _, _, _| s.border_color(accent))
+            .on_drop(move |d: &SceneDrag, _, cx| m2.update(cx, |r, cx| r.move_scene(d.0, i, cx)))
         }));
         Some(v_flex().gap(px(4.)).child(look::caption(l, "Scenes")).child(row))
     }
@@ -819,6 +934,44 @@ impl Panel {
 }
 
 /// Live: a filled accent dot; Frozen: an accent ring; Covered: a muted dot; idle: a muted ring.
+/// A quick-switch chip being dragged, by its index.
+struct ChipDrag(usize);
+/// A scene chip being dragged, by its index.
+struct SceneDrag(usize);
+
+/// What follows the pointer while a chip is dragged.
+#[derive(Clone)]
+struct Ghost {
+    label: SharedString,
+    bg: Hsla,
+    edge: Hsla,
+    text: Hsla,
+}
+
+impl Ghost {
+    fn new(l: &Look, label: impl Into<SharedString>) -> Self {
+        Self { label: label.into(), bg: l.card, edge: l.accent, text: l.text }
+    }
+}
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .h(px(26.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(13.))
+            .border_1()
+            .border_color(self.edge)
+            .bg(self.bg)
+            .text_color(self.text)
+            .text_size(px(12.))
+            .opacity(0.9)
+            .child(self.label.clone())
+    }
+}
+
 fn state_dot(state: Option<PresentationState>, cx: &App) -> Div {
     let theme = cx.theme();
     let (accent, muted) = (theme.primary, theme.muted_foreground);
@@ -931,9 +1084,27 @@ pub fn open(args: Args, cx: &mut App) {
                 content_height: None,
                 placed: None,
                 full_rect: None,
+                thumbs: Default::default(),
+                thumbs_seq: usize::MAX,
                 _observe: observe,
             }
         });
+        // The badge's clock: once a second while the full panel shows a share.
+        let p = panel.clone();
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                cx.update(|cx| {
+                    p.update(cx, |p, cx| {
+                        let r = p.ruya.read(cx);
+                        if r.is_sharing() && r.panel_mode == PanelMode::Full {
+                            cx.notify();
+                        }
+                    })
+                });
+            }
+        })
+        .detach();
         let p = panel.clone();
         cx.spawn(async move |cx| {
             while moved_rx.recv().await.is_ok() {

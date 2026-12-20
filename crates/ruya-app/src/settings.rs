@@ -355,6 +355,14 @@ impl SettingsView {
             this.draft.share_reminder = *on;
             cx.notify();
         }));
+        let compact = Switch::new("compact-panel").checked(self.draft.compact_panel).on_click(cx.listener(|this, on: &bool, _, cx| {
+            this.draft.compact_panel = *on;
+            cx.notify();
+        }));
+        let tour = Button::new("show-tour").small().label("Show").on_click(|_, _, cx| {
+            crate::model::ruya(cx).update(cx, |r, cx| r.restart_tour(cx));
+            crate::panel::show(cx);
+        });
         let teams = Switch::new("teams-suggestion").checked(self.draft.teams_suggestion).on_click(cx.listener(|this, on: &bool, _, cx| {
             this.draft.teams_suggestion = *on;
             cx.notify();
@@ -381,6 +389,14 @@ impl SettingsView {
                             "While sharing, switch to a quick-switch window when you click or Alt+Tab into it",
                             follow,
                         ),
+                        toggle_row(
+                            t,
+                            icons::CHEVRON_UP,
+                            "Compact panel while sharing",
+                            "No preview and no tool card: the states, the chips and Stop (the ˄ in the panel's header switches)",
+                            compact,
+                        ),
+                        toggle_row(t, icons::HELP, "Welcome tour", "Three tips on the panel, for when you're not sharing", tour),
                     ],
                 ),
                 header("Reminders"),

@@ -391,12 +391,12 @@ pub fn card(l: &Look) -> Div {
 }
 
 /// A section's muted caption (C#: `Ruya.Label`).
-pub fn caption(l: &Look, text: &'static str) -> Div {
-    div().text_size(px(11.)).text_color(l.muted).pl(px(2.)).child(text)
+pub fn caption(l: &Look, text: impl Into<SharedString>) -> Div {
+    div().text_size(px(11.)).text_color(l.muted).pl(px(2.)).child(text.into())
 }
 
 /// The state badge (C#: `Ruya.Badge`): graphite, lavender text; Live has a dot.
-pub fn badge(l: &Look, text: &'static str, dot: bool) -> Div {
+pub fn badge(l: &Look, text: impl Into<SharedString>, dot: bool) -> Div {
     div()
         .flex()
         .flex_shrink_0()
@@ -413,7 +413,29 @@ pub fn badge(l: &Look, text: &'static str, dot: bool) -> Div {
         .text_size(px(10.))
         .font_weight(FontWeight::BOLD)
         .when(dot, |d| d.child(div().size(px(7.)).rounded_full().bg(l.wordmark)))
-        .child(text)
+        .child(text.into())
+}
+
+/// Windows' "Animation effects" (Settings → Accessibility → Visual effects) is on.
+pub fn animations_on() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut on = windows::core::BOOL(1);
+    unsafe {
+        let _ =
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    on.as_bool()
+}
+
+/// Fades the element in when it first appears (a card arriving on the panel), unless Windows'
+/// animation effects are off. Opacity only: a moving margin would resize the panel every frame.
+/// A new `id` animates again.
+pub fn arrive(el: Div, id: impl Into<ElementId>) -> AnyElement {
+    if !animations_on() {
+        return el.into_any_element();
+    }
+    el.with_animation(id, Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_in_out), |el, t| el.opacity(t))
+        .into_any_element()
 }
 
 /// A thin horizontal rule.

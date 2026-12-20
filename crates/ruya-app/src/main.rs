@@ -25,6 +25,7 @@ mod selftest_input;
 mod settings;
 mod single;
 mod theme;
+mod thumbnails;
 mod tray;
 
 use std::sync::atomic::{AtomicIsize, Ordering};

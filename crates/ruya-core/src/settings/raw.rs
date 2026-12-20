@@ -34,6 +34,10 @@ pub(super) struct RawSettings {
     hide_teams_suggestion: bool,
     #[serde(default)]
     sharing_hints_shown: i32,
+    #[serde(default)]
+    compact_panel: bool,
+    #[serde(default)]
+    tour_done: bool,
     #[serde(default, deserialize_with = "tile_layout_mode")]
     tile_layout_mode: TileLayoutMode,
     #[serde(default)]
@@ -221,6 +225,8 @@ pub(super) fn normalize(raw: RawSettings) -> AppSettings {
         hide_share_reminder: raw.hide_share_reminder,
         hide_teams_suggestion: raw.hide_teams_suggestion,
         sharing_hints_shown: raw.sharing_hints_shown.max(0),
+        compact_panel: raw.compact_panel,
+        tour_done: raw.tour_done,
         tile_layout_mode: raw.tile_layout_mode,
         hotkey_defaults_version: raw.hotkey_defaults_version,
         panel_position: raw.panel_position,

@@ -21,6 +21,13 @@ All notable changes to Ruya (Rust). The format follows [Keep a Changelog](https:
 
 ### Added
 
+- **A welcome tour** on the idle panel the first time: three tips (mirror, share Ruya's window in Teams, freeze or cover). Settings → General shows it again.
+- **How long you've been mirroring**, on the panel's badge: "LIVE · 12:04".
+- **A compact panel while sharing**: the ˄ in the header (or Settings → General) hides the preview and the tool card; the states, chips, Stop and every hotkey stay.
+- **Scene thumbnails**: Save scene keeps a small picture of the preview, shown on the scene's chip (PNGs in `%APPDATA%\Ruya\scene-thumbnails`; scenes saved by C# have none).
+- **Drag to reorder** quick-switch chips and scene chips; a scene's number and Alt+Shift hotkey follow its place.
+- **A caption on the output window**, "What your audience sees", on the ring's top-left: like the ring, only you see it.
+- **Cards fade in** (the tour, the reminder, notices), unless Windows' animation effects are off.
 - **A reminder to share Ruya's window** when mirroring starts: a quiet notification, and a tip on the panel with **Show it** (brings the window on screen) and **Got it**. Each new share needs Ruya's window picked again in the meeting app.
 - **A suggestion to mirror with Ruya when Teams starts** (the new and classic Teams), as a notification while nothing is mirrored. Clicking either notification opens the panel. Settings → General → Reminders turns each one off.
 - **A toast by the pointer** ("Audience: Frozen") when Live / Frozen / Covered changes while the panel is hidden or the strip. It never takes the focus and is kept from the audience.

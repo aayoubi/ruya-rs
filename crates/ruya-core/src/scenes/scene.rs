@@ -25,6 +25,18 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// A file name for the scene's thumbnail, the same for as long as its target is: the kind and
+    /// region, or the executable, class and title (FNV-1a, so it is stable across runs).
+    pub fn thumbnail_key(&self) -> String {
+        let text = format!("{:?}|{:?}|{:?}|{:?}|{:?}", self.kind, self.region, self.exe, self.window_class, self.title);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in text.bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
+    }
+
     pub fn for_region(name: impl Into<String>, region: RectI) -> Scene {
         Scene { name: name.into(), kind: SceneKind::Region, region: Some(region), exe: None, window_class: None, title: None, insets: None }
     }
@@ -134,6 +146,17 @@ impl SceneList {
         scenes.len() >= Self::MAX
     }
 
+    /// The list with the scene at `from` moved to `to` (dragging a scene chip); its number, and its
+    /// Alt+Shift hotkey, follow its new place.
+    pub fn moved(scenes: &[Scene], from: usize, to: usize) -> Vec<Scene> {
+        let mut list = scenes.to_vec();
+        if from < list.len() && to < list.len() && from != to {
+            let s = list.remove(from);
+            list.insert(to, s);
+        }
+        list
+    }
+
     /// Adds a scene; one with the same target is replaced in place so it keeps its number. A full
     /// list is returned unchanged.
     pub fn add(scenes: &[Scene], scene: Scene) -> Vec<Scene> {
@@ -217,5 +240,24 @@ mod tests {
         assert!(SceneList::is_full(&list));
         let replaced = SceneList::add(&list, Scene::for_region("again", RectI::new(3, 0, 100, 100)));
         assert_eq!("again", replaced[3].name);
+    }
+
+    #[test]
+    fn a_dragged_scene_moves_and_renumbers() {
+        let s = |n: &str| Scene::for_region(n, RectI::new(0, 0, 10, 10));
+        let list = vec![s("a"), s("b"), s("c")];
+        let names = |l: &[Scene]| l.iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&SceneList::moved(&list, 2, 0)), ["c", "a", "b"]);
+        assert_eq!(names(&SceneList::moved(&list, 0, 5)), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn thumbnail_keys_follow_the_target_not_the_name() {
+        let a = Scene::for_region("One", RectI::new(0, 0, 10, 10));
+        let renamed = Scene { name: "Two".into(), ..a.clone() };
+        let other = Scene::for_region("One", RectI::new(0, 0, 11, 10));
+        assert_eq!(a.thumbnail_key(), renamed.thumbnail_key());
+        assert_ne!(a.thumbnail_key(), other.thumbnail_key());
+        assert_eq!(a.thumbnail_key().len(), 16);
     }
 }

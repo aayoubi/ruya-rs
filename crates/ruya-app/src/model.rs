@@ -2,7 +2,7 @@
 //! list, the platform thread (hotkeys, Follow me) and the presenter's notices. One entity, on the
 //! UI thread, reachable as a global; the panel and the tray observe it.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use ruya_core::geometry::{CropInsets, RectI, WindowFit};
@@ -73,6 +73,12 @@ pub struct Ruya {
     last_state: Option<PresentationState>,
     /// The self-test or `--render-ui`: no tray notifications (they would land on the desktop).
     unattended: bool,
+    /// When the current share started (the panel's badge shows how long).
+    pub sharing_since: Option<Instant>,
+    /// The first-run tour's step on the idle panel, until it is finished or skipped.
+    pub tour_step: Option<usize>,
+    /// Bumped when a scene's thumbnail is written, so the panel reloads its pictures.
+    pub thumbs_seq: usize,
     /// A picker is open: the panel is out of the way and the hotkeys that open things are inert.
     pub picking: bool,
     /// How the panel showed before the picker opened; it returns to that after (C#: `PanelShowGate`).
@@ -163,6 +169,9 @@ impl Ruya {
             show_hint: false,
             last_state: None,
             unattended: throwaway,
+            sharing_since: None,
+            tour_step: None,
+            thumbs_seq: 0,
             picking: false,
             mode_before_pick: None,
             panel_mode: PanelMode::Hidden,
@@ -171,6 +180,7 @@ impl Ruya {
             sharing_hotkeys: false,
         });
         cx.set_global(RuyaGlobal(entity.clone()));
+        entity.update(cx, |r, _| r.tour_step = (!r.settings.tour_done).then_some(0));
 
         let e = entity.clone();
         cx.spawn(async move |cx| {
@@ -368,6 +378,7 @@ impl Ruya {
     /// A share started: remind the presenter to share Ruya's window (a new output window must be
     /// picked again in the meeting app), and show the hotkey hint for the first few shares.
     fn on_started(&mut self) {
+        self.sharing_since = Some(Instant::now());
         if !self.settings.hide_share_reminder {
             self.share_tip = true;
             self.tray_tip(
@@ -402,6 +413,7 @@ impl Ruya {
                 }
                 SessionEvent::TargetSwitched => self.send(PlatformCommand::ForgetInput),
                 SessionEvent::Stopped => {
+                    self.sharing_since = None;
                     self.share_tip = false;
                     self.show_hint = false;
                     self.preview = None;
@@ -678,6 +690,82 @@ impl Ruya {
         }
     }
 
+    // ---- the tour, the compact panel, reordering ----
+
+    /// The tour's Next; past the last step it is done for good.
+    pub fn tour_next(&mut self, cx: &mut Context<Self>) {
+        match self.tour_step {
+            Some(i) if i + 1 < tips::TOUR.len() => self.tour_step = Some(i + 1),
+            Some(_) => self.end_tour(cx),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    /// The tour's Skip (and its Done).
+    pub fn end_tour(&mut self, cx: &mut Context<Self>) {
+        self.tour_step = None;
+        if !self.settings.tour_done {
+            self.settings.tour_done = true;
+            self.save();
+        }
+        cx.notify();
+    }
+
+    /// Settings' "Show the tour again".
+    pub fn restart_tour(&mut self, cx: &mut Context<Self>) {
+        self.tour_step = Some(0);
+        cx.notify();
+    }
+
+    /// The compact panel while sharing: no preview and no tool card (the hotkeys still work).
+    pub fn toggle_compact(&mut self, cx: &mut Context<Self>) {
+        self.settings.compact_panel = !self.settings.compact_panel;
+        self.save();
+        cx.notify();
+    }
+
+    /// A quick-switch chip dragged onto another's place.
+    pub fn move_chip(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        self.quick.move_item(from, to);
+        cx.notify();
+    }
+
+    /// A scene chip dragged onto another's place: numbers and Alt+Shift hotkeys follow.
+    pub fn move_scene(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let moved = SceneList::moved(&self.settings.scenes, from, to);
+        if moved != self.settings.scenes {
+            self.settings.scenes = moved;
+            self.save();
+            self.refresh_scene_hotkeys();
+            cx.notify();
+        }
+    }
+
+    /// Where scene thumbnails are kept: beside the settings file (the self-test's throwaway
+    /// folder in tests). None when settings are not kept.
+    pub fn thumbnails_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.settings_path()?.parent()?.join("scene-thumbnails"))
+    }
+
+    /// The scene's thumbnail file (it may not exist: saved with the preview off, or by C#).
+    pub fn thumbnail_path(&self, scene: &ruya_core::scenes::Scene) -> Option<std::path::PathBuf> {
+        Some(self.thumbnails_dir()?.join(format!("{}.png", scene.thumbnail_key())))
+    }
+
+    /// Writes the audience preview as the scene's thumbnail, and drops thumbnails of scenes that
+    /// are gone. Small (at most 160×90) PNGs.
+    fn save_thumbnail(&mut self, scene: &ruya_core::scenes::Scene) {
+        let (Some(dir), Some(path), Some(f)) = (self.thumbnails_dir(), self.thumbnail_path(scene), self.preview.as_ref()) else { return };
+        if let Err(e) = crate::thumbnails::write(&path, f) {
+            tracing::warn!("scene thumbnail not saved: {e}");
+            return;
+        }
+        let keep: Vec<String> = self.settings.scenes.iter().map(|s| format!("{}.png", s.thumbnail_key())).collect();
+        crate::thumbnails::prune(&dir, &keep);
+        self.thumbs_seq += 1;
+    }
+
     /// Shares a saved scene (`Alt+Shift+1…9`).
     pub fn activate_scene(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(scene) = self.settings.scenes.get(index).cloned() else { return };
@@ -710,6 +798,7 @@ impl Ruya {
         }
         self.settings.scenes = after;
         self.save();
+        self.save_thumbnail(&scene);
         self.refresh_scene_hotkeys();
         cx.notify();
     }
@@ -897,6 +986,12 @@ impl Ruya {
             self.set_sharing_hotkeys(false);
         }
         self.send(PlatformCommand::UnregisterHotkey("showPanel".into()));
+        // What the panel changed while Settings was open is not Settings' to undo.
+        let settings = AppSettings {
+            tour_done: self.settings.tour_done || settings.tour_done,
+            sharing_hints_shown: self.settings.sharing_hints_shown.max(settings.sharing_hints_shown),
+            ..settings
+        };
         self.apply_settings(settings, cx);
         self.register("showPanel", &self.settings.hotkeys.show_panel.clone());
         if sharing && self.session.is_active() {

@@ -335,6 +335,13 @@ Beyond the C# app, from the brainstorm of 2026-12-19 (items 1–12, plus the two
 - The tiling foreground check now accepts the window Ruya switched to: dropping to one window brings it to the front (as C# does), which Windows allows once the user has been idle past the foreground lock (200 s). The check failed whenever the machine was idle.
 - `make ui-renders` adds the tip, a notice, the screens and strip menus, and the toast (20 surfaces per theme).
 
+### Nice to haves (2026-12-20, branch `m12-ux`)
+- `ruya-core`: `tips::format_elapsed`, `tips::TOUR`; `QuickSwitch::move_item`, `SceneList::moved`, `Scene::thumbnail_key` (FNV-1a of the target, so a renamed scene keeps its picture). Settings gain `compactPanel` and `tourDone`, written only when set.
+- `ruya-win`: the output window's caption is a third owned window (`label_hwnd`), click-through, never active, excluded from capture, painted in the ring's colour; the ring itself is unchanged, so its C# parity tests stand.
+- `ruya-app`: `thumbnails` (PNG write, prune, load as BGRA), the tour card, the compact toggle, the badge's clock (a 1 s tick while the full panel shows a share), chip and scene drag and drop (GPUI `on_drag` / `drag_over` / `on_drop`), `look::arrive` (an opacity fade; animating size would resize the panel window every frame).
+- Settings' Save keeps `tourDone` and the hint count the panel changed while it was open.
+- The self-test checks the tour, the clock, compact (the panel shrinks by the preview and tools), a scene thumbnail in its throwaway folder, and a dragged scene's new number. Renders add the tour, scenes and compact panels (23 surfaces per theme).
+
 **Total: about 23–32 weeks.** A daily driver (M0–M5) comes at about 12–15 weeks; M6 and M7 bring it to the feature set most presenters use.
 
 ## 5. C# → Rust map (where each file goes)

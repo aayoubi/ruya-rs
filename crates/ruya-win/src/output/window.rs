@@ -4,7 +4,8 @@
 //! no title bar), 1:1 with the crop, never topmost, no minimize box (meeting apps can't capture a
 //! minimized window). Dragging its top strip moves it. A thin accent ring around it shows the
 //! presenter its edges; the ring is a separate owned window excluded from capture, because
-//! anything drawn on this window (even the Windows 11 frame border) reaches the audience.
+//! anything drawn on this window (even the Windows 11 frame border) reaches the audience. A caption
+//! tab on the ring's top-left ("What your audience sees", Rust only) is another such window.
 //!
 //! Each window runs its own message-pump thread, so sizing it from the render thread never waits
 //! on the UI thread. Drop the render loop before the window.
@@ -36,6 +37,11 @@ pub const TITLE: &str = "🟢 Ruya Sharing Window";
 pub const CLASS: &str = "RuyaOutput";
 const CLASS_W: PCWSTR = w!("RuyaOutput");
 const BORDER_CLASS_W: PCWSTR = w!("RuyaOutputBorder");
+const LABEL_CLASS_W: PCWSTR = w!("RuyaOutputLabel");
+/// The presenter-only caption on the ring's top-left: which window this is.
+pub const LABEL_TEXT: &str = "What your audience sees";
+/// The caption tab's size, DIPs.
+pub const LABEL_DIP: (i32, i32) = (176, 22);
 const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_SYSMENU.0); // Alt+F4 still reaches WM_CLOSE
 const EX_STYLE: WINDOW_EX_STYLE = WS_EX_APPWINDOW; // a popup needs this to be on the taskbar
 const DRAG_STRIP_DIP: i32 = 32;
@@ -48,6 +54,7 @@ pub type ClosedSink = Arc<dyn Fn() + Send + Sync>;
 
 struct Entry {
     border: isize,
+    label: isize,
     closed: Mutex<Option<ClosedSink>>,
 }
 
@@ -164,6 +171,9 @@ impl OutputWindow {
             if border != 0 {
                 let _ = ShowWindow(hwnd(border), SW_SHOWNOACTIVATE);
             }
+            if window.entry.label != 0 {
+                let _ = ShowWindow(hwnd(window.entry.label), SW_SHOWNOACTIVATE);
+            }
         }
         Ok(window)
     }
@@ -199,6 +209,11 @@ impl OutputWindow {
     /// The presenter-only ring (null if it could not be made: sharing works without it).
     pub fn border_hwnd(&self) -> HWND {
         hwnd(self.border)
+    }
+
+    /// The presenter-only caption above the ring's top-left (null if it could not be made).
+    pub fn label_hwnd(&self) -> HWND {
+        hwnd(self.entry.label)
     }
 
     /// Called when the user closes the window. Any thread.
@@ -336,9 +351,11 @@ unsafe fn create() -> Created {
             None,
         )?;
         let border = create_border(h, hinstance.into());
-        let entry = Arc::new(Entry { border: border.0 as isize, closed: Mutex::new(None) });
+        let label = create_label(h, hinstance.into());
+        let entry = Arc::new(Entry { border: border.0 as isize, label: label.0 as isize, closed: Mutex::new(None) });
         LIVE.lock().unwrap().insert(h.0 as isize, entry.clone());
         sync_border(h, border);
+        sync_label(h, label);
         Ok((h.0 as isize, border.0 as isize, entry))
     }
 }
@@ -364,6 +381,49 @@ unsafe fn create_border(owner: HWND, hinstance: windows::Win32::Foundation::HINS
         let _ = SetLayeredWindowAttributes(border, COLORREF(0), 255, LWA_ALPHA);
         exclusion::try_exclude(border);
         border
+    }
+}
+
+/// The caption: like the ring, owned, click-through, never activated and excluded from capture.
+unsafe fn create_label(owner: HWND, hinstance: windows::Win32::Foundation::HINSTANCE) -> HWND {
+    unsafe {
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(label_proc),
+            hInstance: hinstance,
+            lpszClassName: LABEL_CLASS_W,
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        let Ok(label) = CreateWindowExW(ex, LABEL_CLASS_W, None, WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(hinstance), None) else {
+            tracing::warn!("output caption window not created (cosmetic)");
+            return HWND::default();
+        };
+        RING.lock().unwrap().rings.insert(label.0 as isize); // repainted with the ring's colour
+        let _ = SetLayeredWindowAttributes(label, COLORREF(0), 255, LWA_ALPHA);
+        exclusion::try_exclude(label);
+        label
+    }
+}
+
+/// Puts the caption on the ring's top-left, outside the window, with rounded top corners.
+fn sync_label(h: HWND, label: HWND) {
+    if label.is_invalid() {
+        return;
+    }
+    unsafe {
+        let mut r = RECT::default();
+        let _ = GetWindowRect(h, &mut r);
+        let dpi = GetDpiForWindow(h) as i32;
+        let t = BORDER_DIP * dpi / 96;
+        let (w, ht) = (LABEL_DIP.0 * dpi / 96, LABEL_DIP.1 * dpi / 96);
+        let radius = 8 * dpi / 96;
+        let shape = CreateRoundRectRgn(0, 0, w + 1, ht + radius, radius, radius);
+        if SetWindowRgn(label, Some(shape), true) == 0 {
+            let _ = DeleteObject(shape.into());
+        }
+        let _ = SetWindowPos(label, None, r.left - t, r.top - t - ht, w, ht, SWP_NOACTIVATE | SWP_NOZORDER);
     }
 }
 
@@ -412,6 +472,7 @@ unsafe extern "system" fn output_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_WINDOWPOSCHANGED | WM_DPICHANGED => {
                 if let Some(e) = entry(h) {
                     sync_border(h, hwnd(e.border)); // the ring follows drags, moves and resizes
+                    sync_label(h, hwnd(e.label));
                 }
                 DefWindowProcW(h, msg, wp, lp)
             }
@@ -433,6 +494,54 @@ fn hit_test(h: HWND, lp: LPARAM) -> isize {
         let _ = GetWindowRect(h, &mut r);
         let strip = DRAG_STRIP_DIP * GetDpiForWindow(h) as i32 / 96;
         if y >= r.top && y < r.top + strip { HTCAPTION as isize } else { HTCLIENT as isize }
+    }
+}
+
+unsafe extern "system" fn label_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+            WM_ERASEBKGND => {
+                let dc = HDC(wp.0 as *mut _);
+                let mut rc = RECT::default();
+                let _ = GetClientRect(h, &mut rc);
+                FillRect(dc, &rc, ring_brush());
+                // Dark text on the light lavender (dark theme), white on the deep one (light theme).
+                let c = ring_color();
+                let luma = ((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114;
+                let text = if luma > 140_000 { 0x00401622 } else { 0x00FFFFFF }; // COLORREF 0x00BBGGRR
+                let dpi = GetDpiForWindow(h) as i32;
+                let font = CreateFontW(
+                    -12 * dpi / 96,
+                    0,
+                    0,
+                    0,
+                    FW_SEMIBOLD.0 as i32,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,
+                    CLEARTYPE_QUALITY,
+                    (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32,
+                    w!("Segoe UI"),
+                );
+                let old = SelectObject(dc, font.into());
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, COLORREF(text));
+                let mut wide: Vec<u16> = LABEL_TEXT.encode_utf16().collect();
+                DrawTextW(dc, &mut wide, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SelectObject(dc, old);
+                let _ = DeleteObject(font.into());
+                LRESULT(1)
+            }
+            WM_NCDESTROY => {
+                RING.lock().unwrap().rings.remove(&(h.0 as isize));
+                DefWindowProcW(h, msg, wp, lp)
+            }
+            _ => DefWindowProcW(h, msg, wp, lp),
+        }
     }
 }
 

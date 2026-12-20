@@ -183,6 +183,15 @@ Most items need a person: `make check`, `make test-desktop` and `make test-input
 - [ ] The hotkey hint under the panel's actions shows for the first three shares only.
 - [ ] Narrator (Win+Ctrl+Enter): moving through the panel reads every button by name (Live, Zoom, Stop…).
 
+### Nice to haves (beyond C#)
+- [ ] First run (rename `%APPDATA%\Ruya\settings.json` aside, or a new Windows user): the idle panel shows the welcome tour; Next ×3 / Done ends it, Skip ends it; it doesn't come back after a restart. Settings → General → Welcome tour → Show brings it back.
+- [ ] While mirroring, the badge counts up ("LIVE · 0:42"), past an hour too ("1:00:05"); it restarts with each share.
+- [ ] The header's ˄ makes the panel compact (no preview, no tools); ˅ brings them back; the choice is kept after a restart. The tool hotkeys still work while compact.
+- [ ] Save scene: the scene chip shows a thumbnail of the preview. Remove the scene in Settings and save another: the old thumbnail file goes from `%APPDATA%\Ruya\scene-thumbnails`.
+- [ ] Drag a quick-switch chip onto another: they change places. Drag scene 2 onto scene 1: it becomes 1, and Alt+Shift+1 shares it.
+- [ ] Show output: "What your audience sees" sits above the window's top-left, follows drags, and isn't in the meeting's picture.
+- [ ] With Settings → Accessibility → Visual effects → Animation effects off, cards appear without fading.
+
 ### Edge cases
 - [ ] Single monitor with a full-screen region: the overlap warning shows (tray notification and chip on the frame)
 - [ ] Mixed DPI: drag the region across the monitor seam. It snaps to one monitor and the crop stays pixel-exact

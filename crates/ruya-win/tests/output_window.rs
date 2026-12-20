@@ -129,6 +129,24 @@ fn output_window_thin_border_around_only_for_the_presenter() {
 
 #[test]
 #[ignore = "desktop"]
+fn output_window_caption_sits_on_the_ring_only_for_the_presenter() {
+    let w = OutputWindow::new(gpu(), SizeI::new(320, 200), None).unwrap();
+    let label = w.label_hwnd();
+    assert!(!label.is_invalid());
+    assert_eq!(unsafe { GetWindow(label, GW_OWNER) }.unwrap(), w.hwnd());
+    let dpi = unsafe { GetDpiForWindow(w.hwnd()) } as i32;
+    let (t, lw, lh) = (BORDER_DIP * dpi / 96, window::LABEL_DIP.0 * dpi / 96, window::LABEL_DIP.1 * dpi / 96);
+    w.move_to(PointI::new(150, 220), false);
+    assert_eq!(bounds(label), RectI::new(150 - t, 220 - t - lh, lw, lh)); // above the ring's top-left
+    let ex = unsafe { GetWindowLongW(label, GWL_EXSTYLE) } as u32;
+    let want = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0;
+    assert_eq!(ex & want, want);
+    assert!(unsafe { IsWindowVisible(label) }.as_bool());
+    assert_eq!(exclusion::affinity(label), exclusion::EXCLUDED);
+}
+
+#[test]
+#[ignore = "desktop"]
 fn output_window_class_has_icons() {
     // The taskbar and Alt+Tab show the class icon, not the generic Windows one.
     let _w = OutputWindow::new(gpu(), SizeI::new(64, 64), None).unwrap();

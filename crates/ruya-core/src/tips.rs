@@ -30,6 +30,25 @@ impl AppStartWatch {
 /// The panel's hotkey hint ("Win+Alt+S freeze · Win+Alt+C hide") shows for this many shares.
 pub const HINT_SHARES: i32 = 3;
 
+/// How long Ruya has been mirroring, for the panel's badge: "0:42", "12:04", "1:02:03".
+pub fn format_elapsed(secs: u64) -> String {
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
+/// The first-run tour on the idle panel: a title and a line per step.
+pub const TOUR: [(&str, &str); 3] = [
+    ("Mirror what you'll present", "A region, a window or a whole screen: Ruya copies it into one window, live."),
+    (
+        "Share Ruya's window in Teams",
+        "In Teams choose Share, then “🟢\u{a0}Ruya\u{a0}Sharing\u{a0}Window”. Switch what Ruya mirrors any time; Teams never notices.",
+    ),
+    (
+        "Freeze or cover in a keystroke",
+        "Freeze holds the picture while you look something up; Cover shows a placeholder. The panel shows both hotkeys.",
+    ),
+];
+
 /// What a notice's button does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NoticeAction {
@@ -77,6 +96,14 @@ impl NoticeAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_reads_like_a_clock() {
+        assert_eq!(format_elapsed(0), "0:00");
+        assert_eq!(format_elapsed(42), "0:42");
+        assert_eq!(format_elapsed(12 * 60 + 4), "12:04");
+        assert_eq!(format_elapsed(3600 + 2 * 60 + 3), "1:02:03");
+    }
 
     #[test]
     fn teams_by_file_name_or_path() {

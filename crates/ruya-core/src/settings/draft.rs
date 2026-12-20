@@ -121,6 +121,7 @@ pub struct SettingsDraft {
     pub follow_me: bool,
     pub share_reminder: bool,
     pub teams_suggestion: bool,
+    pub compact_panel: bool,
     pub scenes: Vec<Scene>,
 }
 
@@ -145,6 +146,7 @@ impl SettingsDraft {
             follow_me: s.follow_me,
             share_reminder: !s.hide_share_reminder,
             teams_suggestion: !s.hide_teams_suggestion,
+            compact_panel: s.compact_panel,
             scenes: s.scenes.clone(),
         }
     }
@@ -245,6 +247,7 @@ impl SettingsDraft {
             follow_me: self.follow_me,
             hide_share_reminder: !self.share_reminder,
             hide_teams_suggestion: !self.teams_suggestion,
+            compact_panel: self.compact_panel,
             scenes: self
                 .scenes
                 .iter()
