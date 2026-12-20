@@ -23,6 +23,8 @@ pub struct Look {
     pub muted: Hsla,
     /// The header pill, the badge and Stop: graphite in both themes.
     pub header: Hsla,
+    /// Their outline: in dark, graphite on the near-black surface needs one to stand out.
+    pub header_edge: Hsla,
     pub header_text: Hsla,
     pub header_icon: Hsla,
     pub hover: Hsla,
@@ -44,6 +46,7 @@ impl Look {
             text: pick(0xF3F0F7, 0x1F1B26),
             muted: pick(0xAEA7B8, 0x6E6878),
             header: hex(0x27232E),
+            header_edge: if dark { hex(0x4A4256) } else { hex(0x27232E) },
             header_text: hex(0xF3F0F7),
             header_icon: hex(0xD9D2E6),
             hover: if dark { hex(0xDCC8FF).opacity(0.07) } else { hex(0x5A3CA0).opacity(0.07) },
@@ -58,15 +61,31 @@ impl Look {
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-/// A clickable box with an optional tooltip: the base of every control here.
-fn pressable(id: impl Into<ElementId>, tip: Option<SharedString>, on_click: Option<OnClick>) -> Stateful<Div> {
+/// A clickable box with an optional tooltip: the base of every control here. Screen readers get
+/// a button named `name`, described by the tooltip when it says more.
+fn pressable(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    tip: Option<SharedString>,
+    on_click: Option<OnClick>,
+) -> Stateful<Div> {
+    let name = name.into();
+    let description = tip.clone().filter(|t| *t != name);
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(name)
+        .when_some(description, |d, t| d.aria_description(t))
         .flex()
         .items_center()
         .flex_shrink_0()
         .when_some(tip, |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)))
         .when_some(on_click, |d, f| d.on_click(move |e, w, cx| f(e, w, cx)))
+}
+
+/// A lit toggle, for screen readers.
+fn toggled(d: Stateful<Div>, on: bool) -> Stateful<Div> {
+    d.aria_toggled(if on { Toggled::True } else { Toggled::False })
 }
 
 fn boxed(f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Option<OnClick> {
@@ -94,6 +113,8 @@ pub fn header_pill(l: &Look, extra: Option<AnyElement>, tools: Vec<AnyElement>) 
         .pr(px(4.))
         .rounded(px(10.))
         .bg(l.header)
+        .border_1()
+        .border_color(l.header_edge)
         .text_color(l.header_text)
         .child(
             div()
@@ -120,7 +141,8 @@ pub fn header_tool(
     tip: impl Into<SharedString>,
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    pressable(id, Some(tip.into()), boxed(f))
+    let tip = tip.into();
+    pressable(id, tip.clone(), Some(tip), boxed(f))
         .size(px(28.))
         .justify_center()
         .rounded(px(8.))
@@ -128,6 +150,25 @@ pub fn header_tool(
         .hover(|s| s.bg(gpui_kit::white().opacity(0.1)))
         .child(icons::sized(icon, 12.))
         .into_any_element()
+}
+
+/// A small ✕-style icon button on an ordinary surface (not the header pill).
+pub fn header_tool_plain(
+    l: &Look,
+    id: &'static str,
+    icon: &'static str,
+    tip: impl Into<SharedString>,
+    f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let tip = tip.into();
+    let hover = l.hover;
+    pressable(id, tip.clone(), Some(tip), boxed(f))
+        .size(px(24.))
+        .justify_center()
+        .rounded(px(6.))
+        .text_color(l.muted)
+        .hover(move |s| s.bg(hover))
+        .child(icons::sized(icon, 10.))
 }
 
 /// The idle panel's main action (C#: `Ruya.PrimaryButton`): filled lavender, full width.
@@ -140,7 +181,7 @@ pub fn primary(
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let accent = l.accent;
-    pressable(id, Some(tip.into()), boxed(f))
+    pressable(id, label, Some(tip.into()), boxed(f))
         .h(px(40.))
         .px(px(14.))
         .rounded(px(10.))
@@ -163,7 +204,8 @@ pub fn card_button(
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let (muted, hover) = (l.muted, l.hover);
-    let b = pressable(id, Some(tip.into()), boxed(f))
+    let tip: SharedString = tip.into();
+    let b = pressable(id, label.map_or(tip.clone(), SharedString::from), Some(tip), boxed(f))
         .h(px(40.))
         .rounded(px(10.))
         .bg(l.card)
@@ -190,7 +232,9 @@ pub fn pill(
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let hover = l.hover;
-    pressable(id, Some(tip.into()), boxed(f))
+    let label: SharedString = label.into();
+    let b = pressable(id, label.clone(), Some(tip.into()), boxed(f));
+    toggled(b, lit)
         .h(px(30.))
         .px(px(11.))
         .gap(px(7.))
@@ -198,18 +242,40 @@ pub fn pill(
         .text_size(px(12.))
         .map(|d| if lit { d.bg(l.accent).text_color(l.on_accent) } else { d.text_color(l.text).hover(move |s| s.bg(hover)) })
         .children(icon.map(|i| icons::sized(i, 12.)))
-        .child(label.into())
+        .child(label)
+}
+
+/// A pill filled lavender: the one thing to do (not a toggle).
+pub fn accent_pill(
+    l: &Look,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    tip: impl Into<SharedString>,
+    f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let (accent, label) = (l.accent, label.into());
+    pressable(id, label.clone(), Some(tip.into()), boxed(f))
+        .h(px(30.))
+        .px(px(11.))
+        .rounded(px(15.))
+        .text_size(px(12.))
+        .bg(accent)
+        .text_color(l.on_accent)
+        .hover(move |s| s.bg(accent.opacity(0.9)))
+        .child(label)
 }
 
 /// Stop (C#: `StopButton`): a graphite pill with a red stop icon.
 pub fn stop(l: &Look, tip: impl Into<SharedString>, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     let header = l.header;
-    pressable("stop", Some(tip.into()), boxed(f))
+    pressable("stop", "Stop", Some(tip.into()), boxed(f))
         .h(px(30.))
         .px(px(12.))
         .gap(px(7.))
         .rounded(px(15.))
         .bg(header)
+        .border_1()
+        .border_color(l.header_edge)
         .text_color(l.header_text)
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -218,26 +284,40 @@ pub fn stop(l: &Look, tip: impl Into<SharedString>, f: impl Fn(&ClickEvent, &mut
         .child("Stop")
 }
 
-/// A round tool (C#: `Ruya.ToolButton`): no fill until hovered; on is filled lavender; a disabled
-/// one keeps its tooltip, which says why.
+/// A round tool's state: off, on (lit), or disabled (it keeps its tooltip, which says why).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToolState {
+    Off,
+    On,
+    Disabled,
+}
+
+impl From<bool> for ToolState {
+    fn from(on: bool) -> Self {
+        if on { ToolState::On } else { ToolState::Off }
+    }
+}
+
+/// A round tool (C#: `Ruya.ToolButton`): no fill until hovered; on is filled lavender.
 pub fn tool(
     l: &Look,
     id: &'static str,
     icon: &'static str,
-    on: bool,
-    enabled: bool,
+    name: impl Into<SharedString>,
+    state: impl Into<ToolState>,
     tip: impl Into<SharedString>,
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let hover = l.hover;
-    pressable(id, Some(tip.into()), enabled.then(|| Box::new(f) as OnClick))
+    let (hover, state) = (l.hover, state.into());
+    let click = (state != ToolState::Disabled).then(|| Box::new(f) as OnClick);
+    toggled(pressable(id, name, Some(tip.into()), click), state == ToolState::On)
         .size(px(TOOL))
         .justify_center()
         .rounded_full()
-        .map(|d| match (on, enabled) {
-            (true, _) => d.bg(l.accent).text_color(l.on_accent),
-            (false, true) => d.text_color(l.text).hover(move |s| s.bg(hover)),
-            (false, false) => d.text_color(l.muted.opacity(0.6)),
+        .map(|d| match state {
+            ToolState::On => d.bg(l.accent).text_color(l.on_accent),
+            ToolState::Off => d.text_color(l.text).hover(move |s| s.bg(hover)),
+            ToolState::Disabled => d.text_color(l.muted.opacity(0.6)),
         })
         .child(icons::sized(icon, 14.))
 }
@@ -249,14 +329,15 @@ pub const TOOL: f32 = 30.0;
 pub fn chip(
     l: &Look,
     id: impl Into<ElementId>,
-    icon: Option<&'static str>,
+    icon: Option<AnyElement>,
     label: impl Into<SharedString>,
     lit: bool,
     tip: impl Into<SharedString>,
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let muted = l.muted;
-    pressable(id, Some(tip.into()), boxed(f))
+    let label: SharedString = label.into();
+    toggled(pressable(id, label.clone(), Some(tip.into()), boxed(f)), lit)
         .h(px(26.))
         .px(px(10.))
         .gap(px(6.))
@@ -270,8 +351,8 @@ pub fn chip(
                 d.bg(l.card).border_color(l.edge).text_color(l.text).hover(move |s| s.border_color(muted))
             }
         })
-        .children(icon.map(|i| icons::sized(i, 11.)))
-        .child(div().max_w(px(150.)).truncate().child(label.into()))
+        .children(icon)
+        .child(div().max_w(px(150.)).truncate().child(label))
 }
 
 /// One of Live / Frozen / Covered (C#: `Ruya.StateSegment`): bordered; the current one filled lavender.
@@ -285,7 +366,7 @@ pub fn segment(
     f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let hover = l.hover;
-    pressable(id, Some(tip.into()), boxed(f))
+    toggled(pressable(id, label, Some(tip.into()), boxed(f)), lit)
         .flex_1()
         .h(px(32.))
         .justify_center()
@@ -326,6 +407,8 @@ pub fn badge(l: &Look, text: &'static str, dot: bool) -> Div {
         .pr(px(8.))
         .rounded(px(10.))
         .bg(l.header)
+        .border_1()
+        .border_color(l.header_edge)
         .text_color(l.wordmark)
         .text_size(px(10.))
         .font_weight(FontWeight::BOLD)

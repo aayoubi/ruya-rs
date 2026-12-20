@@ -13,4 +13,5 @@ pub mod scenes;
 pub mod settings;
 pub mod shell;
 pub mod theme;
+pub mod tips;
 pub mod window;

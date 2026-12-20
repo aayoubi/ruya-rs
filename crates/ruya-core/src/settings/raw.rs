@@ -28,6 +28,12 @@ pub(super) struct RawSettings {
     hide_audience_preview: bool,
     #[serde(default)]
     follow_me: bool,
+    #[serde(default)]
+    hide_share_reminder: bool,
+    #[serde(default)]
+    hide_teams_suggestion: bool,
+    #[serde(default)]
+    sharing_hints_shown: i32,
     #[serde(default, deserialize_with = "tile_layout_mode")]
     tile_layout_mode: TileLayoutMode,
     #[serde(default)]
@@ -212,6 +218,9 @@ pub(super) fn normalize(raw: RawSettings) -> AppSettings {
         start_covered: raw.start_covered,
         hide_audience_preview: raw.hide_audience_preview,
         follow_me: raw.follow_me,
+        hide_share_reminder: raw.hide_share_reminder,
+        hide_teams_suggestion: raw.hide_teams_suggestion,
+        sharing_hints_shown: raw.sharing_hints_shown.max(0),
         tile_layout_mode: raw.tile_layout_mode,
         hotkey_defaults_version: raw.hotkey_defaults_version,
         panel_position: raw.panel_position,

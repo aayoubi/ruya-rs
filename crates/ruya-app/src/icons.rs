@@ -17,6 +17,15 @@ pub const TILES: &str = "\u{F0E2}";
 /// Two overlapping windows (Copy): tiled windows as arranged on screen.
 pub const ARRANGED: &str = "\u{E8C8}";
 pub const MONITOR: &str = "\u{E7F4}";
+pub const KEYBOARD: &str = "\u{E765}";
+pub const PALETTE: &str = "\u{E790}";
+pub const SCENES: &str = "\u{E8F1}";
+pub const BELL: &str = "\u{EA8F}";
+pub const PEOPLE: &str = "\u{E716}";
+pub const PREVIEW: &str = "\u{E8A9}";
+pub const PHOTO: &str = "\u{E91B}";
+pub const MESSAGE: &str = "\u{E8BD}";
+pub const BRIGHTNESS: &str = "\u{E706}";
 pub const REGION: &str = "\u{E7A8}";
 pub const ZOOM: &str = "\u{E71E}";
 pub const DRAW: &str = "\u{EDC6}";

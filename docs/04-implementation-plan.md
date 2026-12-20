@@ -326,6 +326,15 @@ A normal gpui-kit window (S8):
 - The panel has the C# look (`crates/ruya-app/src/look.rs`: header pill, primary and card buttons, pills, round tools, chips, segments, cards, badge). It has an idle layout like C#'s at 260 DIPs and the sharing layout at 340, with DWM rounded corners. `PanelPlacement::resize` also keeps the right edge of a panel on the right margin. Not ported: C#'s motion (the sliding state fill, the LIVE pulse, the fade-in), and Mica in Settings.
 - `make parity` still lists 7 App and Windows tests as "later milestone". 4 of them are ported under shorter names in `ruya-win/tests/overlays.rs`, which the check does not search.
 
+### UX enhancements (2026-12-20, branch `m12-ux`)
+Beyond the C# app, from the brainstorm of 2026-12-19 (items 1–12, plus the two reminders the user asked for):
+- `ruya-core::tips`: `AppStartWatch` (Teams starting), `is_teams`, `HINT_SHARES`, and `NoticeAction::for_notice` (what a notice offers), tested on Linux. Settings gains `hideShareReminder`, `hideTeamsSuggestion` and `sharingHintsShown`, written only when not default, so a default file stays byte for byte C#'s (C# skips unknown properties and drops them when it saves).
+- `ruya-win`: `windowing::processes::any_running` (a ToolHelp snapshot, polled every 5 s from a background task), `Tray::tip` (an information notification without sound) and `TrayEvent::NotificationClicked`, `windowing::uia::button_names` (UI Automation, for the self-test).
+- `ruya-app`: the share tip and reminders (`model::on_started`, `teams_started`; no notifications when unattended); `osd` (the state toast); `Notice` with an action and ✕; `menu::Source::{Strip, Screens}` with `open_here` (never active; a click outside closes it); `app_icons` (window icons fetched on a background task); accessible names on every `look` control; Settings rows (`toggle_row`, `irow`) and sidebar icons.
+- The self-test checks the tip and hint, reads the panel's 23 button names through UI Automation, opens the strip's menu and sees the toast (excluded, never active). GPUI builds its accessibility tree on the first request, so the check retries for up to 4 s.
+- The tiling foreground check now accepts the window Ruya switched to: dropping to one window brings it to the front (as C# does), which Windows allows once the user has been idle past the foreground lock (200 s). The check failed whenever the machine was idle.
+- `make ui-renders` adds the tip, a notice, the screens and strip menus, and the toast (20 surfaces per theme).
+
 **Total: about 23–32 weeks.** A daily driver (M0–M5) comes at about 12–15 weeks; M6 and M7 bring it to the feature set most presenters use.
 
 ## 5. C# → Rust map (where each file goes)

@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_icons;
 mod args;
 mod colour;
 mod help;
@@ -15,6 +16,7 @@ mod logging;
 mod look;
 mod menu;
 mod model;
+mod osd;
 mod panel;
 mod pickers;
 mod render;
@@ -80,6 +82,7 @@ fn main() {
                         match ev {
                             TrayEvent::Select { .. } => cx.update(panel::toggle),
                             TrayEvent::Context { x, y } => cx.update(|cx| menu::open(x, y, cx)),
+                            TrayEvent::NotificationClicked => cx.update(panel::show),
                         }
                     }
                 })

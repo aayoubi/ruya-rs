@@ -13,6 +13,7 @@ use std::time::Duration;
 use gpui_kit::component::theme::ThemeMode;
 use gpui_kit::*;
 use ruya_core::geometry::{CropInsets, RectI};
+use ruya_core::presentation::PresentationState;
 use ruya_core::scenes::SwitchItem;
 use ruya_win::capture::snapshot;
 use ruya_win::graphics::Gpu;
@@ -142,7 +143,15 @@ fn run(dir: &str, ui: &Ui) -> Result<usize, String> {
         }
         ui.run(|cx| crate::panel::set_mode(PanelMode::Full, cx));
         std::thread::sleep(Duration::from_millis(800)); // the preview's first frames
+        shots.take(&format!("panel-tip-{name}"), crate::panel::hwnd)?; // the reminder to share Ruya's window
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.dismiss_share_tip(cx)));
         shots.take(&format!("panel-sharing-{name}"), crate::panel::hwnd)?;
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.notify("The shared monitor was disconnected.", cx)));
+        shots.take(&format!("panel-notice-{name}"), crate::panel::hwnd)?;
+        ui.run(|cx| ruya(cx).update(cx, |r, cx| r.dismiss_notice(cx)));
+        ui.run(|cx| crate::menu::open_here(crate::menu::Source::Screens, cx));
+        shots.take(&format!("menu-screens-{name}"), crate::menu::hwnd)?;
+        ui.run(crate::menu::close);
         ui.run(crate::colour::open);
         shots.take(&format!("colour-{name}"), crate::colour::hwnd)?;
         ui.run(crate::colour::close);
@@ -154,6 +163,12 @@ fn run(dir: &str, ui: &Ui) -> Result<usize, String> {
         ui.run(crate::list::close);
         ui.run(|cx| crate::panel::set_mode(PanelMode::Strip, cx));
         shots.take(&format!("strip-{name}"), crate::panel::hwnd)?;
+        ui.run(|cx| crate::menu::open_here(crate::menu::Source::Strip, cx));
+        shots.take(&format!("menu-strip-{name}"), crate::menu::hwnd)?;
+        ui.run(crate::menu::close);
+        ui.run(|cx| crate::osd::show_for(PresentationState::Frozen, Duration::from_secs(5), cx));
+        shots.take(&format!("toast-{name}"), crate::osd::hwnd)?;
+        ui.run(|_| crate::osd::close());
         ui.run(|cx| crate::panel::set_mode(PanelMode::Full, cx));
         ui.run(move |cx| {
             ruya(cx).update(cx, |r, cx| {

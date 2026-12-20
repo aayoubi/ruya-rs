@@ -264,7 +264,8 @@ impl Render for Panel {
         });
         let header = look::header_pill(&l, demo, header_tools);
 
-        let notice = r.notice.clone();
+        let notice = r.notice.clone().map(|n| self.notice(&l, n));
+        let share_tip = (sharing && r.share_tip).then(|| self.share_tip(&l));
         let now_sharing = sharing.then(|| self.now_sharing(&l, cx));
         let quick = self.quick_switch(&l, cx);
         let controls = if sharing { self.sharing_controls(&l, cx) } else { self.idle_actions(&l, cx) };
@@ -276,13 +277,12 @@ impl Render for Panel {
             .pb(px(PAD_BOTTOM))
             .gap(px(GAP))
             .child(header)
+            .children(share_tip)
             .children(now_sharing)
             .children(quick)
             .child(controls)
             .children(scenes)
-            .children(
-                notice.map(|n| div().px_2().py_1().rounded(px(6.)).bg(l.stop_icon.opacity(0.15)).text_color(l.text).text_xs().child(n)),
-            )
+            .children(notice)
             .child(self.measure(cx));
         div().size_full().overflow_hidden().bg(l.surface).text_color(l.text).text_size(px(13.)).child(content).into_any_element()
     }
@@ -308,6 +308,92 @@ impl Panel {
         )
         .w_full()
         .h(px(0.))
+    }
+
+    /// The reminder after a share starts: the meeting app must share Ruya's window (a new one
+    /// each time mirroring starts). Show output brings it on screen to pick; ✕ dismisses.
+    fn share_tip(&self, l: &Look) -> Div {
+        let (m1, m2) = (self.ruya.clone(), self.ruya.clone());
+        div()
+            .flex()
+            .gap(px(10.))
+            .p(px(10.))
+            .rounded(px(10.))
+            .bg(l.accent.opacity(0.12))
+            .border_1()
+            .border_color(l.accent.opacity(0.45))
+            .child(div().pt(px(1.)).text_color(l.accent).child(icons::sized(icons::SHOW_OUTPUT, 15.)))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child("Now share Ruya's window"))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(l.muted)
+                            .child("In Teams, choose Share, then the window “🟢\u{a0}Ruya\u{a0}Sharing\u{a0}Window”."),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(4.))
+                            .child(
+                                look::accent_pill(
+                                    l,
+                                    "tip-show-output",
+                                    "Show it",
+                                    "Bring the window on screen, to find it easily",
+                                    move |_, _, cx| {
+                                        m1.update(cx, |r, cx| {
+                                            if !r.session.output_shown() {
+                                                r.toggle_output_shown(cx);
+                                            }
+                                        })
+                                    },
+                                )
+                                .h(px(26.)),
+                            )
+                            .child(
+                                look::pill(
+                                    l,
+                                    "tip-done",
+                                    None,
+                                    "Got it",
+                                    false,
+                                    "Hide this tip until the next share (Settings › General turns it off)",
+                                    move |_, _, cx| m2.update(cx, |r, cx| r.dismiss_share_tip(cx)),
+                                )
+                                .h(px(26.)),
+                            ),
+                    ),
+            )
+    }
+
+    /// A notice, with what it offers to do and ✕.
+    fn notice(&self, l: &Look, n: crate::model::Notice) -> Div {
+        let (m1, m2) = (self.ruya.clone(), self.ruya.clone());
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(10.))
+            .pr(px(4.))
+            .py(px(4.))
+            .rounded(px(8.))
+            .bg(l.stop_icon.opacity(0.13))
+            .border_1()
+            .border_color(l.stop_icon.opacity(0.35))
+            .child(div().flex_1().min_w_0().text_size(px(12.)).child(n.text))
+            .children(n.action.map(|a| {
+                look::pill(l, "notice-action", None, a.label(), false, a.label(), move |_, _, cx| {
+                    m1.update(cx, |r, cx| r.act_on_notice(cx))
+                })
+                .h(px(26.))
+            }))
+            .child(look::header_tool_plain(l, "notice-close", icons::CLOSE, "Dismiss", move |_, _, cx| {
+                m2.update(cx, |r, cx| r.dismiss_notice(cx))
+            }))
     }
 
     /// Idle (C#: `_idle`): Mirror region (the primary action), Mirror window with ▾ for the list,
@@ -341,10 +427,10 @@ impl Panel {
                 "screen",
                 icons::MONITOR,
                 Some("Mirror screen"),
-                if only.is_some() { "Mirror the whole screen" } else { "Mirror a whole screen: pick it from the list" },
+                if only.is_some() { "Mirror the whole screen" } else { "Mirror a whole screen: pick which" },
                 move |_, _, cx| match only {
                     Some(bounds) => m.update(cx, |r, cx| r.share_screen(bounds, cx)),
-                    None => crate::list::toggle(cx),
+                    None => crate::menu::open_here(crate::menu::Source::Screens, cx),
                 },
             ))
             .child(look::rule(l).my(px(2.)))
@@ -358,6 +444,10 @@ impl Panel {
     fn now_sharing(&self, l: &Look, cx: &App) -> Div {
         let r = self.ruya.read(cx);
         let monitors: Vec<_> = r.session.backend().monitors().iter().map(|m| m.bounds).collect();
+        let window = r.session.target().and_then(|t| match t {
+            ruya_session::CaptureTarget::Window(w) => Some(w.hwnd),
+            _ => None,
+        });
         let glyph = match r.session.target() {
             Some(ruya_session::CaptureTarget::Window(_)) => icons::WINDOW,
             Some(ruya_session::CaptureTarget::Region(t)) if monitors.contains(&t.region) => icons::MONITOR,
@@ -369,21 +459,55 @@ impl Panel {
             PresentationState::Frozen => ("FROZEN", false),
             PresentationState::Covered => ("COVERED", false),
         };
+        let output_shown = r.session.output_shown();
+        let m = self.ruya.clone();
         let preview = r.session.preview_enabled().then(|| {
+            let edge = l.accent;
             div()
                 .id("preview")
+                .role(Role::Button)
+                .aria_label("What the audience sees")
                 .w(px(PREVIEW.0))
                 .h(px(PREVIEW.1))
                 .rounded(px(8.))
                 .overflow_hidden()
                 .bg(l.surface)
+                .border_1()
+                .border_color(l.card)
+                .hover(move |s| s.border_color(edge))
+                .tooltip(move |window, cx| {
+                    let tip = if output_shown {
+                        "What the audience sees · click to park the window off-screen again"
+                    } else {
+                        "What the audience sees · click to bring the shared window on screen"
+                    };
+                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                })
+                .on_click(move |_, _, cx| m.update(cx, |r, cx| r.toggle_output_shown(cx)))
                 .children(self.preview.clone().map(|i| img(ImageSource::Render(i)).size_full().object_fit(ObjectFit::Contain)))
         });
-        look::card(l).p(px(CARD_PAD)).flex().flex_col().gap(px(6.)).child(look::caption(l, "Mirroring")).children(preview).child(
+        let can_save = !r.is_tiled_share();
+        let m = self.ruya.clone();
+        let save = can_save.then(|| {
+            look::pill(
+                l,
+                "save-scene",
+                Some(icons::ADD),
+                "Save scene",
+                false,
+                "Remember what you are sharing now, as a scene",
+                move |_, _, cx| m.update(cx, |r, cx| r.save_scene(cx)),
+            )
+            .h(px(22.))
+            .px(px(8.))
+            .text_size(px(11.))
+        });
+        let caption = h_flex().items_center().child(look::caption(l, "Mirroring").flex_1()).children(save);
+        look::card(l).p(px(CARD_PAD)).flex().flex_col().gap(px(6.)).child(caption).children(preview).child(
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .child(div().text_color(l.muted).child(icons::sized(glyph, 14.)))
+                .child(div().text_color(l.muted).child(crate::app_icons::element(window, glyph, 16., cx)))
                 .child(
                     div()
                         .flex_1()
@@ -416,9 +540,15 @@ impl Panel {
             };
             let windows = r.tiles.windows().to_vec();
             let (m1, m2) = (model.clone(), model.clone());
-            look::chip(l, "tiled-chip", Some(icons::TILES), format!("Tiled ({})", windows.len()), tiled, tip, move |_, _, cx| {
-                m1.update(cx, |r, cx| r.tile(windows.clone(), cx))
-            })
+            look::chip(
+                l,
+                "tiled-chip",
+                Some(icons::sized(icons::TILES, 11.).into_any_element()),
+                format!("Tiled ({})", windows.len()),
+                tiled,
+                tip,
+                move |_, _, cx| m1.update(cx, |r, cx| r.tile(windows.clone(), cx)),
+            )
             .on_mouse_down(MouseButton::Right, move |_, _, cx| {
                 cx.stop_propagation();
                 m2.update(cx, |r, cx| r.forget_tiles(cx));
@@ -433,8 +563,8 @@ impl Panel {
                 l,
                 "follow-me",
                 icons::FOLLOW_ME,
+                "Follow me",
                 r.settings.follow_me,
-                true,
                 "Follow me: switch to a ticked window when you click or Alt+Tab into it",
                 move |_, _, cx| m.update(cx, |r, cx| r.toggle_follow_me(cx)),
             )
@@ -443,7 +573,13 @@ impl Panel {
         let row = h_flex().flex_wrap().gap(px(5.)).children(tiled_chip).children(chips.into_iter().enumerate().map(
             |(i, (item, label, shared))| {
                 let m = model.clone();
-                look::chip(l, ("chip", i), None, label, shared, "Quick switch", move |_, _, cx| m.update(cx, |r, cx| r.switch_to(item, cx)))
+                let icon = match item {
+                    SwitchItem::Window(w) => crate::app_icons::element(Some(w), icons::WINDOW, 14., cx),
+                    SwitchItem::Screen(_) => icons::sized(icons::MONITOR, 11.).into_any_element(),
+                };
+                look::chip(l, ("chip", i), Some(icon), label, shared, "Quick switch", move |_, _, cx| {
+                    m.update(cx, |r, cx| r.switch_to(item, cx))
+                })
             },
         ));
         Some(
@@ -482,12 +618,14 @@ impl Panel {
         // The tools, ordered like their default hotkeys (C#: the tool card), then switching.
         let tool = |id: &'static str, icon: &'static str, name: &str, on: bool, tip: String| {
             let m = model.clone();
-            look::tool(l, id, icon, on, true, format!("{name}: {tip}"), move |_, _, cx| m.update(cx, |r, cx| r.tool(id, cx)))
+            look::tool(l, id, icon, name.to_string(), on, format!("{name}: {tip}"), move |_, _, cx| m.update(cx, |r, cx| r.tool(id, cx)))
         };
         let ink = hex_color(&r.settings.ink_color);
         let hover = l.hover;
         let swatch = div()
             .id("ink-swatch")
+            .role(Role::Button)
+            .aria_label("Ink colour")
             .size(px(look::TOOL))
             .flex()
             .flex_shrink_0()
@@ -544,18 +682,18 @@ impl Panel {
             // back to a fixed region (C#: RefreshFollow).
             .children(follow_button(l, r, &model))
             .child(rule())
-            .child(look::tool(l, "region", icons::REGION, false, true, format!("{verb} a region you drag"), |_, _, cx| {
+            .child(look::tool(l, "region", icons::REGION, "Switch to a region", false, format!("{verb} a region you drag"), |_, _, cx| {
                 pickers::open(Kind::Region, cx)
             }))
-            .child(look::tool(l, "window", icons::WINDOW, false, true, format!("{verb} a window you click"), |_, _, cx| {
+            .child(look::tool(l, "window", icons::WINDOW, "Switch to a window", false, format!("{verb} a window you click"), |_, _, cx| {
                 pickers::open(Kind::Window, cx)
             }))
             .child(look::tool(
                 l,
                 "list",
                 icons::WINDOWS,
+                "Window list",
                 crate::list::is_open(),
-                true,
                 format!("{verb} a window or screen from a list; tick them for quick switching"),
                 |_, _, cx| crate::list::toggle(cx),
             ));
@@ -578,55 +716,39 @@ impl Panel {
             ))
             .child(div().flex_1())
             .child(look::stop(l, "Stop mirroring", move |_, _, cx| m2.update(cx, |r, cx| r.stop(cx))));
-        let hint = div()
-            .text_size(px(11.))
-            .text_color(l.muted)
-            .pl(px(2.))
-            .child(format!("{} freeze · {} hide", keys.toggle_freeze, keys.toggle_cover));
-        v_flex().gap(px(GAP)).child(states).child(tools).child(actions).child(hint)
+        // The state hotkeys, for the first few shares (then the tooltips have them).
+        let hint = r.show_hint.then(|| {
+            div()
+                .text_size(px(11.))
+                .text_color(l.muted)
+                .pl(px(2.))
+                .child(format!("{} freeze · {} hide", keys.toggle_freeze, keys.toggle_cover))
+        });
+        v_flex().gap(px(GAP)).child(states).child(tools).child(actions).children(hint)
     }
 
-    /// Scenes (C#: `_scenesSection`): one chip each, and Save scene while sharing one target.
+    /// Scenes (C#: `_scenesSection`): one chip each, once there are some (Save scene is on the
+    /// Mirroring card).
     fn scenes(&self, l: &Look, cx: &App) -> Option<Div> {
         let r = self.ruya.read(cx);
-        let sharing = r.is_sharing();
         let names: Vec<String> = r.settings.scenes.iter().enumerate().map(|(i, sc)| format!("{} {}", i + 1, sc.name)).collect();
-        if !sharing && names.is_empty() {
+        if names.is_empty() {
             return None;
         }
         let active = r.active_scene();
-        let can_save = sharing && !r.is_tiled_share();
         let model = self.ruya.clone();
-        let row = h_flex()
-            .flex_wrap()
-            .gap(px(5.))
-            .children(names.into_iter().enumerate().map(|(i, label)| {
-                let m = model.clone();
-                look::chip(
-                    l,
-                    ("scene", i),
-                    None,
-                    label,
-                    active == Some(i),
-                    format!("Share this scene (Alt+Shift+{})", i + 1),
-                    move |_, _, cx| m.update(cx, |r, cx| r.activate_scene(i, cx)),
-                )
-            }))
-            .when(can_save, |d| {
-                let m = model.clone();
-                d.child(
-                    look::pill(
-                        l,
-                        "save-scene",
-                        Some(icons::ADD),
-                        "Save scene",
-                        false,
-                        "Remember what you are sharing now",
-                        move |_, _, cx| m.update(cx, |r, cx| r.save_scene(cx)),
-                    )
-                    .h(px(26.)),
-                )
-            });
+        let row = h_flex().flex_wrap().gap(px(5.)).children(names.into_iter().enumerate().map(|(i, label)| {
+            let m = model.clone();
+            look::chip(
+                l,
+                ("scene", i),
+                None,
+                label,
+                active == Some(i),
+                format!("Share this scene (Alt+Shift+{})", i + 1),
+                move |_, _, cx| m.update(cx, |r, cx| r.activate_scene(i, cx)),
+            )
+        }));
         Some(v_flex().gap(px(4.)).child(look::caption(l, "Scenes")).child(row))
     }
 }
@@ -641,9 +763,12 @@ impl Panel {
         let dot = state_dot(Some(state), cx);
         let m = self.ruya.clone();
         v_flex()
+            .id("strip")
             .size_full()
             .items_center()
             .py(px(STRIP_PAD))
+            // C#: the strip's menu, "Hide Ruya" (the tray icon brings it back).
+            .on_mouse_down(MouseButton::Right, |_, _, cx| crate::menu::open_here(crate::menu::Source::Strip, cx))
             .bg(theme.background)
             .text_color(theme.foreground)
             .border_l_1()
@@ -728,7 +853,10 @@ fn follow_button(l: &Look, r: &Ruya, model: &Entity<Ruya>) -> Option<Stateful<Di
         }
     };
     let m = model.clone();
-    Some(look::tool(l, "follow-app", icons::FOLLOW, lit, enabled, tip, move |_, _, cx| m.update(cx, |r, cx| r.toggle_follow_app(cx))))
+    let state = if !enabled { look::ToolState::Disabled } else { lit.into() };
+    Some(look::tool(l, "follow-app", icons::FOLLOW, "Follow app", state, tip, move |_, _, cx| {
+        m.update(cx, |r, cx| r.toggle_follow_app(cx))
+    }))
 }
 
 fn chip_label(r: &Ruya, item: &SwitchItem) -> String {

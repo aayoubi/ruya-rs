@@ -4,6 +4,8 @@ Ruya shares part of your screen in a meeting without the meeting app ever seeing
 
 Windows 11 only. Built from WSL with cargo-xwin.
 
+When mirroring starts, Ruya reminds you to share its window in Teams; when Teams starts, it suggests mirroring. Both are notifications you can turn off in Settings → General → Reminders.
+
 ## Layout
 
 | Path | What |

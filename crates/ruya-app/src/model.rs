@@ -14,6 +14,7 @@ use ruya_core::scenes::{
     window_choices,
 };
 use ruya_core::settings::{AppSettings, SettingsStore, TileLayoutMode};
+use ruya_core::tips::{self, AppStartWatch, NoticeAction};
 use ruya_core::window::WindowId;
 use ruya_session::win::WinBackend;
 use ruya_session::{Backend, CaptureTarget, FollowMeController, Session, SessionEvent, scene_resolver, starter};
@@ -25,8 +26,18 @@ use ruya_win::platform::{Platform, PlatformCommand, PlatformEvent};
 
 use crate::panel::PanelMode;
 
-/// How long a notice stays on the panel.
+/// How long a notice stays on the panel; one with a button stays longer.
 const NOTICE_FOR: Duration = Duration::from_secs(8);
+const NOTICE_WITH_ACTION_FOR: Duration = Duration::from_secs(20);
+/// How often Ruya looks for Teams starting.
+const TEAMS_LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// What the presenter should know, and what they can do about it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub text: String,
+    pub action: Option<NoticeAction>,
+}
 
 pub struct Ruya {
     pub session: Session<WinBackend>,
@@ -50,8 +61,18 @@ pub struct Ruya {
     follow: FollowMeController,
     follow_switch: async_channel::Receiver<SwitchItem>,
     /// What the presenter should know (a refusal, a closed window); cleared after a while.
-    pub notice: Option<String>,
+    pub notice: Option<Notice>,
     notice_seq: u64,
+    /// The reminder to share "🟢 Ruya Sharing Window" in the meeting app shows on the panel (from
+    /// a share's start until dismissed or stopped).
+    pub share_tip: bool,
+    /// The hotkey hint shows on the panel during this share (the first few shares only).
+    pub show_hint: bool,
+    /// The presentation state as last seen while sharing: a change with the panel out of the way
+    /// shows a toast.
+    last_state: Option<PresentationState>,
+    /// The self-test or `--render-ui`: no tray notifications (they would land on the desktop).
+    unattended: bool,
     /// A picker is open: the panel is out of the way and the hotkeys that open things are inert.
     pub picking: bool,
     /// How the panel showed before the picker opened; it returns to that after (C#: `PanelShowGate`).
@@ -138,6 +159,10 @@ impl Ruya {
             follow_switch: follow_rx,
             notice: None,
             notice_seq: 0,
+            share_tip: false,
+            show_hint: false,
+            last_state: None,
+            unattended: throwaway,
             picking: false,
             mode_before_pick: None,
             panel_mode: PanelMode::Hidden,
@@ -204,6 +229,22 @@ impl Ruya {
             }
         })
         .detach();
+        // The suggestion to mirror with Ruya when Teams starts (polled: a process snapshot is cheap).
+        if !throwaway {
+            let e = entity.clone();
+            cx.spawn(async move |cx| {
+                let mut watch = AppStartWatch::default();
+                loop {
+                    let running =
+                        cx.background_executor().spawn(async { ruya_win::windowing::processes::any_running(tips::is_teams) }).await;
+                    if watch.observe(running) {
+                        cx.update(|cx| e.update(cx, |r, _| r.teams_started()));
+                    }
+                    cx.background_executor().timer(TEAMS_LOOK_EVERY).await;
+                }
+            })
+            .detach();
+        }
         let e = entity.clone();
         let follow_rx = entity.read(cx).follow_switch.clone();
         cx.spawn(async move |cx| {
@@ -260,11 +301,13 @@ impl Ruya {
         {
             t.notify("Ruya", &text); // the panel isn't there to show it
         }
-        self.notice = Some(text);
+        let action = NoticeAction::for_notice(&text);
+        let stay = if action.is_some() { NOTICE_WITH_ACTION_FOR } else { NOTICE_FOR };
+        self.notice = Some(Notice { text, action });
         self.notice_seq += 1;
         let seq = self.notice_seq;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTICE_FOR).await;
+            cx.background_executor().timer(stay).await;
             let _ = this.update(cx, |r, cx| {
                 if r.notice_seq == seq {
                     r.notice = None;
@@ -274,6 +317,69 @@ impl Ruya {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The notice's button: does what it offers, and the notice goes.
+    pub fn act_on_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(action) = self.notice.take().and_then(|n| n.action) else { return };
+        tracing::info!(?action, "notice action");
+        match action {
+            NoticeAction::MirrorAnother => cx.defer(crate::list::open),
+            NoticeAction::OpenSettings(page) => cx.defer(move |cx| crate::settings::open(Some(page), cx)),
+            NoticeAction::HideOutput => {
+                if self.session.output_shown() {
+                    self.toggle_output_shown(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        cx.notify();
+    }
+
+    pub fn dismiss_share_tip(&mut self, cx: &mut Context<Self>) {
+        self.share_tip = false;
+        cx.notify();
+    }
+
+    /// A quiet tray notification, unless unattended. Clicking it opens the panel.
+    fn tray_tip(&self, title: &str, text: &str) {
+        if !self.unattended
+            && let Some(t) = crate::tray()
+        {
+            t.tip(title, text);
+        }
+    }
+
+    /// Teams just started: suggest mirroring with Ruya, unless sharing or turned off.
+    fn teams_started(&mut self) {
+        tracing::info!(sharing = self.is_sharing(), off = self.settings.hide_teams_suggestion, "Teams started");
+        if !self.is_sharing() && !self.settings.hide_teams_suggestion {
+            self.tray_tip(
+                "Presenting in Teams?",
+                "Mirror what you'll present with Ruya, then share the window “🟢 Ruya Sharing Window” in Teams. Click to open Ruya.",
+            );
+        }
+    }
+
+    /// A share started: remind the presenter to share Ruya's window (a new output window must be
+    /// picked again in the meeting app), and show the hotkey hint for the first few shares.
+    fn on_started(&mut self) {
+        if !self.settings.hide_share_reminder {
+            self.share_tip = true;
+            self.tray_tip(
+                "Now share Ruya's window",
+                "Ruya is mirroring. In Teams, choose Share, then the window “🟢 Ruya Sharing Window”.",
+            );
+        }
+        self.show_hint = self.settings.sharing_hints_shown < tips::HINT_SHARES;
+        if self.show_hint {
+            self.settings.sharing_hints_shown += 1;
+            self.save();
+        }
     }
 
     // ---- the session ----
@@ -292,9 +398,12 @@ impl Ruya {
                 SessionEvent::Started => {
                     self.send(PlatformCommand::ForgetInput);
                     self.sync_sharing_hotkeys();
+                    self.on_started();
                 }
                 SessionEvent::TargetSwitched => self.send(PlatformCommand::ForgetInput),
                 SessionEvent::Stopped => {
+                    self.share_tip = false;
+                    self.show_hint = false;
                     self.preview = None;
                     self.preview_seq += 1;
                     self.sync_sharing_hotkeys();
@@ -315,6 +424,20 @@ impl Ruya {
         }
         self.sync_frame();
         self.sync_draw_hotkeys();
+        self.toast_state_change(cx);
+    }
+
+    /// Live / Frozen / Covered changed (a hotkey, the tray menu, the strip) while the panel is
+    /// out of the way: a toast by the pointer says so.
+    fn toast_state_change(&mut self, cx: &mut Context<Self>) {
+        let now = self.is_sharing().then(|| self.session.state());
+        let before = std::mem::replace(&mut self.last_state, now);
+        if let (Some(before), Some(now)) = (before, now)
+            && before != now
+            && self.panel_mode != PanelMode::Full
+        {
+            cx.defer(move |cx| crate::osd::show(now, cx));
+        }
     }
 
     /// The frame around each shared area, as the session stands now (C#: `FrameOverlayWindow`):
@@ -907,6 +1030,7 @@ impl Ruya {
                 }
             }
             PlatformEvent::OutsideClick(_) => cx.defer(|cx| {
+                crate::menu::close(cx);
                 crate::list::close(cx);
                 crate::help::close(cx);
                 crate::colour::close(cx);

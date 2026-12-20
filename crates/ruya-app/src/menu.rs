@@ -17,6 +17,11 @@ use crate::hwnd::outside_app;
 use crate::icons;
 use crate::model::{Ruya, ruya};
 use crate::pickers::{self, Kind};
+use ruya_core::geometry::RectI;
+use ruya_core::scenes::screen_choices;
+use ruya_session::Backend as _;
+use ruya_win::platform::PlatformCommand;
+use ruya_win::windowing::enumerator;
 
 const WIDTH: f32 = 224.0;
 const ROW: f32 = 32.0;
@@ -38,8 +43,19 @@ pub fn rows() -> Vec<(String, f32)> {
     ROWS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Which menu: the tray icon's, the strip's right-click (C#: "Hide Ruya"), or the screens to
+/// mirror (the panel's Mirror screen with several monitors).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Tray,
+    Strip,
+    Screens,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item {
+    HideRuya,
+    Screen(RectI),
     Panel,
     ShareRegion,
     ShareWindow,
@@ -60,9 +76,33 @@ fn row(item: Item, label: impl Into<String>, icon: Option<&'static str>) -> Entr
     Entry::Row { item, label: label.into(), icon, checked: false }
 }
 
+/// The rows of a menu.
+fn entries(source: Source, r: &Ruya, panel_visible: bool) -> Vec<Entry> {
+    match source {
+        Source::Tray => tray_entries(r, panel_visible),
+        Source::Strip => vec![row(Item::HideRuya, "Hide Ruya", Some(icons::CLOSE))],
+        Source::Screens => {
+            let monitors: Vec<_> = r.session.backend().monitors().iter().map(|m| m.bounds).collect();
+            let region = match r.session.target() {
+                Some(ruya_session::CaptureTarget::Region(t)) => Some(t.region),
+                _ => None,
+            };
+            screen_choices(&monitors, region)
+                .into_iter()
+                .map(|s| Entry::Row {
+                    item: Item::Screen(s.bounds),
+                    label: format!("{} · {}", s.name, s.detail),
+                    icon: Some(icons::MONITOR),
+                    checked: s.is_shared,
+                })
+                .collect()
+        }
+    }
+}
+
 /// The groups of C#'s tray menu (`TrayIconHost`), with Segoe Fluent Icons code points from its
 /// `Icons`: the panel | share | states (while sharing) | stop, settings, quit.
-fn entries(r: &Ruya, panel_visible: bool) -> Vec<Entry> {
+fn tray_entries(r: &Ruya, panel_visible: bool) -> Vec<Entry> {
     let sharing = r.is_sharing();
     let verb = if sharing { "Switch to" } else { "Mirror" };
     let mut v = vec![
@@ -114,6 +154,8 @@ fn centres(list: &[Entry]) -> Vec<(String, f32)> {
 fn pick(item: Item, cx: &mut App) {
     tracing::info!(?item, "tray menu");
     match item {
+        Item::HideRuya => crate::panel::hide(cx),
+        Item::Screen(bounds) => ruya(cx).update(cx, |r, cx| r.share_screen(bounds, cx)),
         Item::Panel => crate::panel::toggle(cx),
         Item::ShareRegion => pickers::open(Kind::Region, cx),
         Item::ShareWindow => pickers::open(Kind::Window, cx),
@@ -152,6 +194,7 @@ impl Menu {
 
 fn choose(item: Item, window: &mut Window, cx: &mut App) {
     window.remove_window();
+    stop_watching(cx);
     // After this window's update: a pick may open windows or quit.
     cx.defer(move |cx| pick(item, cx));
 }
@@ -163,7 +206,10 @@ impl Render for Menu {
         v_flex()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| match ev.keystroke.key.as_str() {
-                "escape" => window.remove_window(),
+                "escape" => {
+                    window.remove_window();
+                    stop_watching(cx);
+                }
                 "down" | "up" => {
                     this.step(ev.keystroke.key == "down");
                     cx.notify();
@@ -206,21 +252,46 @@ impl Render for Menu {
     }
 }
 
-/// Opens the menu with its bottom-left corner at `(x, y)` (physical px), like a native tray menu.
+/// Opens the tray menu with its bottom-left corner at `(x, y)` (physical px), like a native tray menu.
 pub fn open(x: i32, y: i32, cx: &mut App) {
     open_at(x, y, true, cx);
 }
 
-/// `active`: take the foreground and close when it goes, as a real menu does. The self-test opens
-/// it inactive, so the user's foreground is never taken.
+/// The tray menu. `active`: take the foreground and close when it goes, as a real menu does. The
+/// self-test opens it inactive, so the user's foreground is never taken.
 pub fn open_at(x: i32, y: i32, active: bool, cx: &mut App) {
+    open_menu(Source::Tray, x, y, active, cx);
+}
+
+/// A menu at the pointer that never takes the foreground (the presenter's app keeps it): it
+/// closes on a pick, Esc, or a click outside it and the panel.
+pub fn open_here(source: Source, cx: &mut App) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    open_menu(source, p.x, p.y, false, cx);
+}
+
+/// Closes the menu, if one is open.
+pub fn close(cx: &mut App) {
     let old = MENU.swap(0, Ordering::SeqCst);
     if old != 0 {
         unsafe {
             let _ = PostMessageW(Some(HWND(old as *mut _)), WM_CLOSE, Default::default(), Default::default());
         }
+        stop_watching(cx);
     }
-    let list = entries(ruya(cx).read(cx), crate::panel::is_visible());
+}
+
+fn stop_watching(cx: &mut App) {
+    ruya(cx).read(cx).send(PlatformCommand::WatchOutsideClicks(Vec::new()));
+}
+
+fn open_menu(source: Source, x: i32, y: i32, active: bool, cx: &mut App) {
+    close(cx);
+    let list = entries(source, ruya(cx).read(cx), crate::panel::is_visible());
+    let width = if source == Source::Screens { WIDTH + 80.0 } else { WIDTH };
     *ROWS.lock().unwrap_or_else(|e| e.into_inner()) = centres(&list);
     let height = PAD * 2.0 + list.iter().map(height_of).sum::<f32>() + 2.0;
     let options = WindowOptions {
@@ -230,13 +301,19 @@ pub fn open_at(x: i32, y: i32, active: bool, cx: &mut App) {
         titlebar: None,
         is_resizable: false,
         is_minimizable: false,
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(WIDTH), px(height))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(width), px(height))))),
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |window, cx| {
         if let Some(h) = crate::hwnd::hwnd_of(window) {
             MENU.store(h.0 as isize, Ordering::SeqCst);
             ruya_win::windowing::exclusion::try_exclude(h);
+            if !active {
+                // No deactivation to close it: a click outside it (and the panel) does.
+                let mut watched = vec![enumerator::id(h)];
+                watched.extend(crate::panel::hwnd().map(enumerator::id));
+                ruya(cx).read(cx).send(PlatformCommand::WatchOutsideClicks(watched));
+            }
             let edge = cx.theme().border;
             let scale = window.scale_factor();
             outside_app(cx, move || {
@@ -246,7 +323,7 @@ pub fn open_at(x: i32, y: i32, active: bool, cx: &mut App) {
                 unsafe {
                     let _ = SetWindowTextW(h, windows::core::w!("Ruya menu"));
                 }
-                place(h, x, y, (WIDTH * scale) as i32, (height * scale) as i32);
+                place(h, x, y, (width * scale) as i32, (height * scale) as i32);
                 // Foreground rights come from the shell's click on the icon. Never
                 // `window.activate_window()`: it injects an Alt press (docs/spikes.md, S7).
                 if active {

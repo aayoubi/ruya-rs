@@ -134,3 +134,11 @@ fn enums_read_in_any_case_or_as_numbers() {
     assert_eq!(TileLayoutMode::Grid, from_json(r#"{"tileLayoutMode":7}"#).unwrap().tile_layout_mode);
     assert_eq!(PlaceholderKind::Video, from_json(r#"{"placeholder":{"kind":"VIDEO"}}"#).unwrap().placeholder.kind);
 }
+
+#[test]
+fn rust_only_fields_are_written_when_set_and_read_back() {
+    let s = AppSettings { hide_share_reminder: true, hide_teams_suggestion: true, sharing_hints_shown: 3, ..AppSettings::default() };
+    let json = to_json(&s);
+    assert!(json.contains("\"hideShareReminder\": true") && json.contains("\"sharingHintsShown\": 3"), "{json}");
+    assert_eq!(s, from_json(&json).unwrap());
+}

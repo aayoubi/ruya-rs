@@ -119,6 +119,10 @@ impl Render for List {
                                         .w_full()
                                         .min_w_0()
                                         .gap_2()
+                                        .child(match item {
+                                            SwitchItem::Window(w) => crate::app_icons::element(Some(w), icons::WINDOW, 16., cx),
+                                            SwitchItem::Screen(_) => icons::sized(icons::MONITOR, 14.).into_any_element(),
+                                        })
                                         .child(div().flex_1().min_w_0().overflow_hidden().child(Label::new(row.title).text_sm().truncate()))
                                         .child(
                                             div().flex_none().child(Label::new(row.detail).text_xs().text_color(theme.muted_foreground)),

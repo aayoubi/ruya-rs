@@ -26,6 +26,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos};
 
 use crate::hwnd::outside_app;
+use crate::icons;
 use crate::model::{Ruya, ruya};
 use crate::panel::hex_color;
 
@@ -350,17 +351,59 @@ impl SettingsView {
             this.draft.follow_me = *on;
             cx.notify();
         }));
+        let remind = Switch::new("share-reminder").checked(self.draft.share_reminder).on_click(cx.listener(|this, on: &bool, _, cx| {
+            this.draft.share_reminder = *on;
+            cx.notify();
+        }));
+        let teams = Switch::new("teams-suggestion").checked(self.draft.teams_suggestion).on_click(cx.listener(|this, on: &bool, _, cx| {
+            this.draft.teams_suggestion = *on;
+            cx.notify();
+        }));
         page(
             t,
             "General",
             "How the panel behaves while you share.",
-            vec![card(
-                t,
-                vec![
-                    row(t, "Audience preview", Some("A live picture of what the audience sees, in the panel while sharing"), preview),
-                    row(t, "Follow me", Some("While sharing, switch to a quick-switch window when you click or Alt+Tab into it"), follow),
-                ],
-            )],
+            vec![
+                card(
+                    t,
+                    vec![
+                        toggle_row(
+                            t,
+                            icons::PREVIEW,
+                            "Audience preview",
+                            "A live picture of what the audience sees, in the panel while sharing",
+                            preview,
+                        ),
+                        toggle_row(
+                            t,
+                            icons::FOLLOW_ME,
+                            "Follow me",
+                            "While sharing, switch to a quick-switch window when you click or Alt+Tab into it",
+                            follow,
+                        ),
+                    ],
+                ),
+                header("Reminders"),
+                card(
+                    t,
+                    vec![
+                        toggle_row(
+                            t,
+                            icons::BELL,
+                            "Remind me to share Ruya's window",
+                            "When mirroring starts: a notification and a tip on the panel to share “🟢\u{a0}Ruya\u{a0}Sharing\u{a0}Window” in Teams",
+                            remind,
+                        ),
+                        toggle_row(
+                            t,
+                            icons::PEOPLE,
+                            "Suggest Ruya when Teams starts",
+                            "A notification to mirror what you'll present, when Teams opens and you aren't mirroring",
+                            teams,
+                        ),
+                    ],
+                ),
+            ],
         )
     }
 
@@ -374,7 +417,7 @@ impl SettingsView {
             t,
             "Shortcuts",
             "Click a box and press the new key combination. Show / hide Ruya works any time; the rest while you share.",
-            vec![card(t, rows), card(t, vec![row(t, "Switch scene", Some("Scenes 1 to 9"), chip(t, "Alt+Shift+1 … 9"))])],
+            vec![card(t, rows), card(t, vec![irow(t, icons::SCENES, "Switch scene", Some("Scenes 1 to 9"), chip(t, "Alt+Shift+1 … 9"))])],
         )
     }
 
@@ -455,8 +498,8 @@ impl SettingsView {
                 card(
                     t,
                     vec![
-                        row(t, "Shapes", Some("Hold while you start dragging"), shapes),
-                        row(t, "Colour", None, h_flex().gap_3().child(self.colour_box(Colour::Ink, t)).child(presets)),
+                        irow(t, icons::DRAW, "Shapes", Some("Hold while you start dragging"), shapes),
+                        irow(t, icons::PALETTE, "Colour", None, h_flex().gap_3().child(self.colour_box(Colour::Ink, t)).child(presets)),
                         row(
                             t,
                             "Width",
@@ -511,15 +554,33 @@ impl SettingsView {
                     t,
                     vec![
                         header("Spotlight"),
-                        row(t, "Size", Some("Radius of the bright circle"), slider(&self.radius, format!("{:.0} px", self.draft.radius))),
-                        row(t, "Dimming", Some("How dark the rest gets"), slider(&self.dim, format!("{:.0} %", self.draft.dim))),
+                        irow(
+                            t,
+                            icons::SPOTLIGHT,
+                            "Size",
+                            Some("Radius of the bright circle"),
+                            slider(&self.radius, format!("{:.0} px", self.draft.radius)),
+                        ),
+                        irow(
+                            t,
+                            icons::BRIGHTNESS,
+                            "Dimming",
+                            Some("How dark the rest gets"),
+                            slider(&self.dim, format!("{:.0} %", self.draft.dim)),
+                        ),
                     ],
                 ),
                 card(
                     t,
                     vec![
                         header("Zoom"),
-                        row(t, "Magnification", Some("Follows your pointer"), slider(&self.zoom, format!("{}×", self.draft.zoom))),
+                        irow(
+                            t,
+                            icons::ZOOM,
+                            "Magnification",
+                            Some("Follows your pointer"),
+                            slider(&self.zoom, format!("{}×", self.draft.zoom)),
+                        ),
                     ],
                 ),
                 note(t, "While zoomed, a dashed outline on your frame shows what the audience sees."),
@@ -574,8 +635,9 @@ impl SettingsView {
             vec![
                 card(
                     t,
-                    vec![row(
+                    vec![irow(
                         t,
+                        icons::COVERED,
                         "Start sharing as",
                         Some("Covered: get ready, redact, then uncover"),
                         h_flex().gap_1().child(start("start-live", "Live", false, cx)).child(start("start-covered", "Covered", true, cx)),
@@ -585,13 +647,14 @@ impl SettingsView {
                     t,
                     vec![
                         v_flex().gap_2().mb(px(10.)).child("Background").child(kinds).into_any_element(),
-                        row(
+                        irow(
                             t,
+                            icons::MESSAGE,
                             "Message",
                             Some("Shown on everything but Black, White, Image and Video"),
                             div().w(px(300.)).child(Input::new(&self.message).small().disabled(!self.draft.kind.shows_message())),
                         ),
-                        row(t, "File", Some("For Image and Video"), file),
+                        irow(t, icons::PHOTO, "File", Some("For Image and Video"), file),
                     ],
                 ),
                 note(t, "Blurred uses only what the audience already saw live, so nothing new is revealed."),
@@ -608,9 +671,9 @@ impl SettingsView {
                 card(
                     t,
                     vec![
-                        row(t, "Live", None, self.colour_box(Colour::Live, t)),
-                        row(t, "Frozen", None, self.colour_box(Colour::Frozen, t)),
-                        row(t, "Covered", None, self.colour_box(Colour::Covered, t)),
+                        irow(t, icons::LIVE, "Live", None, self.colour_box(Colour::Live, t)),
+                        irow(t, icons::FROZEN, "Frozen", None, self.colour_box(Colour::Frozen, t)),
+                        irow(t, icons::COVERED, "Covered", None, self.colour_box(Colour::Covered, t)),
                     ],
                 ),
                 note(t, "Drag the frame's edge to move or resize it; Shift-drag fits it to the window under the pointer."),
@@ -697,17 +760,31 @@ impl Render for SettingsView {
             .child(muted(&t, "Settings").pl(px(12.)).mb(px(14.)))
             .children(SECTIONS.iter().enumerate().map(|(i, name)| {
                 let selected = i == self.section;
+                let hover = t.list_hover;
                 div()
                     .id(("section", i))
+                    .role(Role::Tab)
+                    .aria_label(name.to_string())
+                    .aria_selected(selected)
+                    .relative()
                     .w_full()
-                    .h(px(32.))
+                    .h(px(34.))
                     .px(px(12.))
                     .flex()
                     .items_center()
+                    .gap(px(12.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(t.accent).font_semibold())
-                    .when(!selected, |d| d.hover(|d| d.bg(t.list_hover)))
+                    .when(selected, |d| {
+                        d.bg(t.accent).font_semibold().child(
+                            // Windows 11's mark on the selected page: a short lavender bar on the left edge.
+                            div().absolute().left_0().top(px(9.)).w(px(3.)).h(px(16.)).rounded(px(2.)).bg(t.primary),
+                        )
+                    })
+                    .when(!selected, |d| d.hover(move |d| d.bg(hover)))
+                    .child(
+                        div().text_color(if selected { t.primary } else { t.muted_foreground }).child(icons::sized(section_icon(i), 14.)),
+                    )
                     .child(name.to_string())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.section = i;
@@ -808,6 +885,48 @@ fn row(t: &Theme, label: &str, hint: Option<&str>, control: impl IntoElement) ->
         )
         .child(div().flex_1().min_w_0().child(control))
         .into_any_element()
+}
+
+/// A row with its icon (C#: each setting is a card row with an icon, title and description).
+fn irow(t: &Theme, icon: &'static str, label: &str, hint: Option<&str>, control: impl IntoElement) -> AnyElement {
+    h_flex()
+        .items_center()
+        .mb(px(10.))
+        .child(row_icon(t, icon))
+        .child(
+            v_flex()
+                .w(px(150.))
+                .flex_none()
+                .pr(px(8.))
+                .child(label.to_string())
+                .when_some(hint, |d, h| d.child(muted(t, h.to_string()).text_xs())),
+        )
+        .child(div().flex_1().min_w_0().child(control))
+        .into_any_element()
+}
+
+/// An on/off setting: icon, title and description across the row, the switch at its right end.
+fn toggle_row(t: &Theme, icon: &'static str, label: &str, hint: &str, switch: impl IntoElement) -> AnyElement {
+    h_flex()
+        .items_center()
+        .gap(px(12.))
+        .mb(px(10.))
+        .child(row_icon(t, icon))
+        .child(v_flex().flex_1().min_w_0().child(label.to_string()).child(muted(t, hint.to_string()).text_xs()))
+        .child(div().flex_none().child(switch))
+        .into_any_element()
+}
+
+fn row_icon(t: &Theme, icon: &'static str) -> Div {
+    div().w(px(20.)).mr(px(10.)).flex_none().text_color(t.muted_foreground).child(icons::sized(icon, 15.))
+}
+
+/// The sidebar's icon for each page of [`SECTIONS`].
+fn section_icon(i: usize) -> &'static str {
+    [icons::SETTINGS, icons::KEYBOARD, icons::DRAW, icons::SPOTLIGHT, icons::COVERED, icons::PALETTE, icons::SCENES]
+        .get(i)
+        .copied()
+        .unwrap_or(icons::SETTINGS)
 }
 
 fn chip(t: &Theme, text: &str) -> Div {

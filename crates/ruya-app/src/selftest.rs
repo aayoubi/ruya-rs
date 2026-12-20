@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use ruya_core::geometry::{PointI, RectI, TileLayout};
-use ruya_core::presentation::PresentationState;
+use ruya_core::presentation::{PresentationState, StateToggle};
 use ruya_core::scenes::{SwitchItem, TileButton, TilePicks};
 use ruya_core::settings::TileLayoutMode;
 use ruya_session::Backend as _;
@@ -198,6 +198,32 @@ fn run(demo: bool, input: bool, ui: Ui) {
     );
     let preview = wait(|| ui.run(|cx| ruya(cx).read(cx).preview_seq) > 0, 3000);
     check(preview, "the panel gets audience previews");
+    let (tip, hint) = ui.run(|cx| {
+        let r = ruya(cx).read(cx);
+        (r.share_tip, r.show_hint)
+    });
+    check(tip && hint, &format!("the panel reminds to share Ruya's window, with the hotkey hint (tip {tip}, hint {hint})"));
+    // Screen readers (UI Automation) name every button: the panel's own controls aren't gpui-kit's.
+    // GPUI builds its accessibility tree once asked (the first request only switches it on).
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut read = ruya_win::windowing::uia::button_names(panel);
+    while read.as_ref().is_ok_and(|n| n.is_empty()) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+        read = ruya_win::windowing::uia::button_names(panel);
+    }
+    match read {
+        Ok(names) => {
+            let unnamed = names.iter().filter(|n| n.is_empty()).count();
+            check(
+                !names.is_empty() && unnamed == 0,
+                &format!("every panel button has a name for screen readers ({} buttons, {unnamed} unnamed)", names.len()),
+            );
+            let want = ["Stop", "Zoom", "Live", "Shortcuts", "Got it"];
+            let missing: Vec<_> = want.iter().filter(|w| !names.iter().any(|n| n == *w)).collect();
+            check(missing.is_empty(), &format!("they are named as they read ({missing:?} missing from {names:?})"));
+        }
+        Err(e) => check(false, &format!("UI Automation reads the panel ({e})")),
+    }
     check(info::foreground() == before || before.is_invalid(), "starting a share left the foreground alone");
 
     let sharing_height = height(panel);
@@ -298,7 +324,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Frozen, cx)));
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Frozen, "Frozen");
     let tip = ui.run(|cx| crate::tray::tooltip(ruya(cx).read(cx)));
-    check(tip == "Ruya – Frozen", &format!("the tray tooltip follows ({tip:?})"));
+    check(tip.starts_with("Ruya – Region") && tip.ends_with(" · Frozen"), &format!("the tray tooltip follows ({tip:?})"));
     ui.run(|cx| ruya(cx).update(cx, |r, cx| r.set_state(PresentationState::Covered, cx)));
     check(ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Covered, "Covered");
     // A still picture renders once; the animation keeps the (4 fps) preview coming.
@@ -493,6 +519,25 @@ fn run(demo: bool, input: bool, ui: Ui) {
     let top = ui.run(|cx| ruya(cx).read(cx).settings.strip_top);
     check(top == Some(strip.y - 120), &format!("a dragged strip saves its height ({top:?})"));
     check(wait(|| rect(panel).right() == monitor_right(panel) && rect(panel).y == strip.y - 120, 2000), "and snaps back to the edge");
+
+    // --- the strip's menu (C#: "Hide Ruya"), and the state toast while the panel is tucked away
+    let front = info::foreground();
+    ui.run(|cx| crate::menu::open_here(crate::menu::Source::Strip, cx));
+    check(wait(|| crate::menu::hwnd().is_some_and(visible), 3000), "the strip's menu opens");
+    let rows: Vec<String> = crate::menu::rows().into_iter().map(|(l, _)| l).collect();
+    check(rows == ["Hide Ruya"], &format!("it offers Hide Ruya ({rows:?})"));
+    check(info::foreground() == front || front.is_invalid(), "the strip's menu left the foreground alone");
+    let strip_menu = crate::menu::hwnd().unwrap_or_default();
+    ui.run(crate::menu::close);
+    check(wait(|| !visible(strip_menu), 2000), "and closes");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle(StateToggle::Freeze, cx)));
+    check(wait(|| crate::osd::hwnd().is_some_and(visible), 3000), "freezing with the panel tucked away shows a toast");
+    let toast = crate::osd::hwnd().unwrap_or_default();
+    check(excluded(toast), &format!("the toast is kept from the audience (affinity {:#x})", exclusion::affinity(toast)));
+    check(info::foreground() == front || front.is_invalid(), "the toast left the foreground alone");
+    check(wait(|| !visible(toast), 3000), "and goes by itself");
+    ui.run(|cx| ruya(cx).update(cx, |r, cx| r.toggle(StateToggle::Freeze, cx)));
+    check(wait(|| ui.run(|cx| ruya(cx).read(cx).state()) == PresentationState::Live, 2000), "live again");
     ui.run(crate::panel::toggle);
     check(wait(|| rect(panel).width == full.width, 2000), "Win+Alt+Q opens the strip in full");
     check(rect(panel).top_left() == PointI::new(spot.0, spot.1), "where the panel was");
@@ -610,7 +655,7 @@ fn run(demo: bool, input: bool, ui: Ui) {
         };
         check(windows == [a, b] && ticked, &format!("Add front app tiles it with the shared window, ticked ({windows:?})"));
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.add_front_app(b, true, cx)));
-        let notice = ui.run(|cx| ruya(cx).read(cx).notice.clone());
+        let notice = ui.run(|cx| ruya(cx).read(cx).notice.clone().map(|n| n.text));
         check(notice.as_deref() == Some("Already in the share"), &format!("a second time says it is in already ({notice:?})"));
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(b), cx)));
         check(ui.run(move |cx| ruya(cx).read(cx).session.target().and_then(|t| t.hwnd())) == Some(a), "unticked: alone again");
@@ -629,7 +674,13 @@ fn run(demo: bool, input: bool, ui: Ui) {
         });
         check(follows == Some(a) && same_output, &format!("⚓ on: it follows the window again, same output ({follows:?})"));
         ui.run(move |cx| ruya(cx).update(cx, |r, cx| r.toggle_quick(SwitchItem::Window(a), cx)));
-        check(info::foreground() == before || before.is_invalid(), "tiling left the foreground alone");
+        // Down to one window, Ruya switches to it and brings it to the front (C#: a chip does);
+        // Windows lets it once the presenter has been idle past the foreground lock (200 s).
+        let fg = info::foreground();
+        check(
+            fg == before || before.is_invalid() || fg == ruya_win::windowing::enumerator::hwnd(a),
+            &format!("tiling left the foreground alone, but for the window it switched to (now {})", info::class_name(fg)),
+        );
     }
     drop(probes);
     ui.run(|cx| crate::panel::set_mode(PanelMode::Strip, cx));

@@ -119,6 +119,8 @@ pub struct SettingsDraft {
     pub start_covered: bool,
     pub audience_preview: bool,
     pub follow_me: bool,
+    pub share_reminder: bool,
+    pub teams_suggestion: bool,
     pub scenes: Vec<Scene>,
 }
 
@@ -141,6 +143,8 @@ impl SettingsDraft {
             start_covered: s.start_covered,
             audience_preview: !s.hide_audience_preview,
             follow_me: s.follow_me,
+            share_reminder: !s.hide_share_reminder,
+            teams_suggestion: !s.hide_teams_suggestion,
             scenes: s.scenes.clone(),
         }
     }
@@ -239,6 +243,8 @@ impl SettingsDraft {
             start_covered: self.start_covered,
             hide_audience_preview: !self.audience_preview,
             follow_me: self.follow_me,
+            hide_share_reminder: !self.share_reminder,
+            hide_teams_suggestion: !self.teams_suggestion,
             scenes: self
                 .scenes
                 .iter()
@@ -307,6 +313,15 @@ mod tests {
         assert_eq!(v.hotkey_error("fitToWindow"), "Used twice");
         assert_eq!(v.hotkey_error("clearInk"), "In use by another app");
         assert!(!v.can_save);
+    }
+
+    #[test]
+    fn reminders_round_trip_as_on_by_default() {
+        let mut d = SettingsDraft::new(&AppSettings::default());
+        assert!(d.share_reminder && d.teams_suggestion);
+        d.share_reminder = false;
+        let r = d.build();
+        assert!(r.hide_share_reminder && !r.hide_teams_suggestion);
     }
 
     #[test]

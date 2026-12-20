@@ -48,4 +48,5 @@ make help
 - **Every Ruya window is excluded from capture** by a process-wide net (`windowing::exclusion`), except the output window's class and the self-test's probe windows (`windowing::probe::CLASS`). `--demo` turns the net off.
 - **GPUI's shaders are precompiled** in `shaders/`: run `make shaders` after a GPUI upgrade.
 - **The release exe needs nothing installed**: the C runtime is linked statically (`.cargo/config.toml`). The icon and version resource come from `crates/ruya-app/build.rs` (`llvm-rc`); GPUI embeds the application manifest (Windows 10/11, per-monitor DPI v2).
+- **Every control in the panel has an accessible name**: build them from `look.rs` (which sets the role, name and toggled state); the self-test reads them through UI Automation.
 - **No network.** Nothing in Ruya opens a connection (I5). GPUI's HTTP client is its `NullHttpClient`; don't add one.

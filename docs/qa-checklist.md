@@ -169,6 +169,20 @@ Most items need a person: `make check`, `make test-desktop` and `make test-input
 - [ ] `make ui-renders` pictures (dist/ui/) look right in both themes.
 - [ ] Audience preview: while sharing, the Sharing card shows what the meeting app gets. Freeze, Cover, zoom, ink and a redaction all show in it within a moment; Settings → General → Audience preview off hides it at once.
 
+### Guidance and accessibility (beyond C#)
+- [ ] Start mirroring: a quiet notification says to share "🟢 Ruya Sharing Window" in Teams, and the panel shows the same tip. **Show it** brings the window on screen; **Got it** hides the tip until the next share. Clicking the notification opens the panel.
+- [ ] Start Teams while Ruya runs and nothing is mirrored: within a few seconds a notification suggests mirroring with Ruya; clicking it opens the panel. While mirroring, starting Teams suggests nothing.
+- [ ] Settings → General → Reminders: with each switch off and saved, its notification (and the panel tip) no longer appear.
+- [ ] Hide the panel (or shrink it to the strip), then freeze, cover and go live with the hotkeys: a toast by the pointer says "Audience: …" each time, never takes the focus, is gone after a moment, and isn't in the shared picture.
+- [ ] A notice with a fix offers it: close the shared window (**Mirror another…** opens the list), take a Ruya hotkey in another app (**Open Settings** opens Shortcuts). ✕ dismisses a notice.
+- [ ] With two or more screens, **Mirror screen** opens a menu of screens at the pointer; picking one mirrors it; a click elsewhere closes it.
+- [ ] Right-click the strip: a **Hide Ruya** menu; it hides Ruya (the tray icon and the hotkey bring it back).
+- [ ] Click the panel's preview: the shared window comes on screen; click again: it is parked off-screen.
+- [ ] Hover the tray icon while mirroring: the tooltip names what is mirrored and the state.
+- [ ] The Mirroring card, the quick-switch chips and the window list show each window's own icon.
+- [ ] The hotkey hint under the panel's actions shows for the first three shares only.
+- [ ] Narrator (Win+Ctrl+Enter): moving through the panel reads every button by name (Live, Zoom, Stop…).
+
 ### Edge cases
 - [ ] Single monitor with a full-screen region: the overlap warning shows (tray notification and chip on the frame)
 - [ ] Mixed DPI: drag the region across the monitor seam. It snaps to one monitor and the crop stays pixel-exact

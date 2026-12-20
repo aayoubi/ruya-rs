@@ -15,9 +15,23 @@ All notable changes to Ruya (Rust). The format follows [Keep a Changelog](https:
   - While sharing, a card shows the preview, what is mirrored and a LIVE / FROZEN / COVERED badge, under the Quick switch and Scenes captions with their chips.
   - Live / Frozen / Covered are segments. The tools, and switching to a region, a window or the list, are round icon buttons on one card. Clear ink and Show output are pills, and Stop is a graphite pill with a red icon. A hint line shows the freeze and cover hotkeys.
   - The lit Frozen or Covered segment now turns itself off, as its hotkey does.
+  - Save scene sits on the Mirroring card; the Scenes section shows once there are scenes. The hotkey hint shows for the first three shares only.
+  - In dark mode the header, the badge and Stop have an outline, so the graphite stands out from the surface.
   - A panel on the right margin keeps its right edge when its width changes.
 
 ### Added
+
+- **A reminder to share Ruya's window** when mirroring starts: a quiet notification, and a tip on the panel with **Show it** (brings the window on screen) and **Got it**. Each new share needs Ruya's window picked again in the meeting app.
+- **A suggestion to mirror with Ruya when Teams starts** (the new and classic Teams), as a notification while nothing is mirrored. Clicking either notification opens the panel. Settings → General → Reminders turns each one off.
+- **A toast by the pointer** ("Audience: Frozen") when Live / Frozen / Covered changes while the panel is hidden or the strip. It never takes the focus and is kept from the audience.
+- **Notices offer the fix**: **Mirror another…** when the shared window closes or its screen goes; **Open Settings** at the right page for a taken hotkey, full scenes or a missing placeholder file; **Hide output** when the output window overlaps the shared region. ✕ dismisses a notice.
+- **Screen readers name every panel button** (role, name, and the tooltip as description; lit tools and chips report their state). The self-test checks it through UI Automation.
+- **Mirror screen with several screens** opens a menu of screens at the pointer (C#: its screen list), instead of the whole window list.
+- **The strip's right-click menu: Hide Ruya** (as in C#).
+- **Windows' own icons** on the Mirroring card, the quick-switch chips and the window list, read off the UI thread.
+- **Click the preview** to bring the shared window on screen, or park it again.
+- **The tray tooltip names what is mirrored**: "Ruya – Excel · Live".
+- **Settings in the C# look**: icons on the sidebar and the rows, a lavender bar on the selected page, switches at the right end of their rows, and a Reminders card in General.
 
 - **Follow me button** (⇄) beside the quick-switch chips, shown while a window is ticked, as in C#. It turns Follow me on and off and saves the setting.
 - **`make ui-renders`** (`Ruya.exe --render-ui DIR`): a PNG of the panel (idle, sharing, strip), the tray menu, the cheatsheet, every Settings page, the colour picker and the window list, in light and dark. It shares a probe window, never takes the foreground, and uses a throwaway settings store.

@@ -171,6 +171,17 @@ pub struct AppSettings {
     pub hide_audience_preview: bool,
     /// Follow me: while sharing, switch to a quick-switch window the presenter clicks or Alt+Tabs into.
     pub follow_me: bool,
+    /// No reminder to share "🟢 Ruya Sharing Window" in the meeting app when mirroring starts
+    /// (Rust only; a file without it reminds). Written only when set, so a default file stays
+    /// byte for byte C#'s; C# skips it when reading and drops it when it saves.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hide_share_reminder: bool,
+    /// No suggestion to mirror with Ruya when Teams starts (Rust only; written only when set).
+    #[serde(skip_serializing_if = "is_false")]
+    pub hide_teams_suggestion: bool,
+    /// How many shares have shown the panel's hotkey hint (Rust only; it stops at `tips::HINT_SHARES`).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub sharing_hints_shown: i32,
     pub tile_layout_mode: TileLayoutMode,
     /// Which hotkey defaults this file has been upgraded to; a file without it (0) still holds the
     /// Win+Alt+Space/H/X defaults, which loading upgrades once.
@@ -181,6 +192,14 @@ pub struct AppSettings {
     pub strip_top: Option<i32>,
     /// Saved targets, numbered by position.
     pub scenes: Vec<Scene>,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_zero(v: &i32) -> bool {
+    *v == 0
 }
 
 impl AppSettings {
@@ -202,6 +221,9 @@ impl Default for AppSettings {
             start_covered: false,
             hide_audience_preview: false,
             follow_me: false,
+            hide_share_reminder: false,
+            hide_teams_suggestion: false,
+            sharing_hints_shown: 0,
             tile_layout_mode: TileLayoutMode::Grid,
             hotkey_defaults_version: HotkeyMigration::CURRENT_DEFAULTS_VERSION,
             panel_position: None,

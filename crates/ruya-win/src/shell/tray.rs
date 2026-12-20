@@ -18,6 +18,8 @@ const CALLBACK_MSG: u32 = WM_APP + 1;
 // shellapi.h: NIN_SELECT = WM_USER, NIN_KEYSELECT = NIN_SELECT | NINF_KEY (not in the windows crate).
 const NIN_SELECT: u32 = WM_USER;
 const NIN_KEYSELECT: u32 = WM_USER | 1;
+// shellapi.h: NIN_BALLOONUSERCLICK = WM_USER + 5.
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 /// Ruya's accent, the tray dot's colour.
 pub const LAVENDER: u32 = 0xC4B5FD;
 
@@ -27,6 +29,8 @@ pub enum TrayEvent {
     Select { x: i32, y: i32 },
     /// Right click, Shift+F10 or the menu key.
     Context { x: i32, y: i32 },
+    /// The presenter clicked a notification (from [`Tray::notify`] or [`Tray::tip`]).
+    NotificationClicked,
 }
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -140,6 +144,17 @@ impl TrayHandle {
         unsafe { Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() }
     }
 
+    /// A quiet information notification (a tip, no sound: the presenter may be in a meeting).
+    /// Clicking it sends [`TrayEvent::NotificationClicked`].
+    pub fn tip(&self, title: &str, text: &str) -> bool {
+        let mut d = data(self.hwnd());
+        d.uFlags = NIF_INFO;
+        copy(&mut d.szInfoTitle, title);
+        copy(&mut d.szInfo, text);
+        d.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() }
+    }
+
     /// Removes the icon (else a dead icon stays until hovered).
     pub fn remove(&self) -> bool {
         let d = data(self.hwnd());
@@ -151,6 +166,7 @@ impl TrayHandle {
         let (msg, x, y) = match event {
             TrayEvent::Select { x, y } => (NIN_SELECT, x, y),
             TrayEvent::Context { x, y } => (WM_CONTEXTMENU, x, y),
+            TrayEvent::NotificationClicked => (NIN_BALLOONUSERCLICK, 0, 0),
         };
         let wparam = ((y as u16 as usize) << 16) | (x as u16 as usize);
         let lparam = ((ICON_ID as isize) << 16) | msg as isize;
@@ -196,6 +212,7 @@ fn decode(wparam: usize, lparam: isize) -> Option<TrayEvent> {
     match (lparam & 0xFFFF) as u32 {
         NIN_SELECT | NIN_KEYSELECT => Some(TrayEvent::Select { x, y }),
         WM_CONTEXTMENU => Some(TrayEvent::Context { x, y }),
+        NIN_BALLOONUSERCLICK => Some(TrayEvent::NotificationClicked),
         _ => None,
     }
 }
@@ -304,6 +321,7 @@ mod tests {
         assert_eq!(decode(wp, NIN_KEYSELECT as isize), Some(TrayEvent::Select { x: 2300, y: 1400 }));
         assert_eq!(decode(wp, WM_CONTEXTMENU as isize), Some(TrayEvent::Context { x: 2300, y: 1400 }));
         assert_eq!(decode(wp, WM_MOUSEMOVE as isize), None);
+        assert_eq!(decode(wp, NIN_BALLOONUSERCLICK as isize), Some(TrayEvent::NotificationClicked));
         // Negative coordinates (a monitor left of the primary).
         let wp = ((10u16 as usize) << 16) | ((-1200i16) as u16 as usize);
         assert_eq!(decode(wp, NIN_SELECT as isize), Some(TrayEvent::Select { x: -1200, y: 10 }));
