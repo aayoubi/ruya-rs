@@ -10,6 +10,12 @@ Ruya mirrors what you pick into one plain window, **"🟢 Ruya Sharing Window"**
 
 This is the Rust + [gpui-kit](https://crates.io/crates/gpui-kit) rewrite of the [C# Ruya](https://github.com/aayoubi/ruya-csharp): the same app as a single self-contained exe, with a few extras (see [What's new in the Rust build](#whats-new-in-the-rust-build)).
 
+## Get started
+
+**[Download the latest release](https://github.com/aayoubi/ruya-rs/releases/latest)**: `Ruya-VERSION-win-x64.zip`, or `win-arm64` for ARM. Unzip it anywhere and run `Ruya.exe`; it lives in the tray. Requires **Windows 11**, x64 or ARM64. Nothing to install, no admin rights.
+
+The exe is not code-signed yet. SmartScreen may say "Windows protected your PC": click *More info → Run anyway*, or right-click the zip → *Properties* → *Unblock* before extracting.
+
 ## In three steps
 
 1. **Mirror.** Start `Ruya.exe`. On the panel, choose **Mirror region** and drag a box, **Mirror window** and click an app, or **Mirror screen**.
@@ -30,7 +36,7 @@ This is the Rust + [gpui-kit](https://crates.io/crates/gpui-kit) rewrite of the 
 | | How |
 |---|---|
 | **An app** | **Mirror window**: click it, or pick it from the **▾** list (recently used first). The share follows the window, and nothing dragged on top of it leaks. Drag the frame to trim it, for example to hide a URL bar. |
-| **Several apps** | Tick **＋** on each in the list: they become one-click chips under **Quick switch**. Or **Tile** 2–4 of them side by side, or exactly **as arranged** on your desktop. |
+| **Several apps** | Tick **＋** on each in the list: they become one-click chips under **Quick switch**. Or **Tile** 2–4 of them side by side, or exactly **as arranged** on your desktop (overlaps included; the windows must be on one monitor, or Ruya tiles them side by side until they are). |
 | **A region** | **Mirror region**: drag a rectangle anywhere. Menus and popups inside it show, across apps. |
 | **A screen** | **Mirror screen**: a whole monitor (with several, pick which from a menu), still with freeze, cover and drawing. |
 
@@ -45,6 +51,13 @@ No plugin, no virtual camera, no admin rights.
 | **Covered** `Win+Alt+C` | a calm animated background with "One moment…", or a gradient, the blurred last picture, black, white, an image or a looping muted video | grey |
 
 The frame around what you mirror tells you the state; the audience never sees it. When the panel is out of the way, a small toast by the pointer says what the audience sees now. Frozen isn't private: if the frozen picture itself is sensitive, cover or redact it. **Settings → Covered → Start sharing as Covered** lets you set up in peace.
+
+## Adjust what you mirror
+
+- **Drag the frame's edges or corners** to trim or grow what the audience sees; they snap to nearby windows and screen edges.
+- **Shift-drag** (a region): the region fits the window under the pointer when you let go. **Fit** (`Ctrl+4`) does the same for the window you're working in.
+- **Click the frame, then use the arrow keys** to move it; **Shift+arrows** resizes, and holding **Ctrl** as well goes 1 pixel at a time.
+- Clicks inside the frame reach your app as usual.
 
 ## Quick switch and Follow me
 
@@ -64,7 +77,7 @@ Tick the apps you'll present and they become chips on the panel; drag a chip to 
 
 - **🎬 Scenes:** **＋ Save scene** remembers a region or window, with a thumbnail. Switch to it with its chip or `Alt+Shift+1…9`; drag chips to renumber them.
 - **⚓ Follow app:** turn a region into a window share with the same crop, so it moves with the window.
-- **📐 Fit and snap:** `Ctrl+4` fits the frame to your app; edges snap to windows and screens.
+- **📐 Fit and snap:** when you mirror a region, `Ctrl+4` fits it to the window under it; edges snap to windows and screens.
 - **👀 Audience preview:** a live picture on the panel of exactly what the meeting app gets. Click it to bring the sharing window on screen.
 - **⏱️ How long:** the panel's badge counts the time since mirroring started ("LIVE · 12:04").
 - **🔔 Reminders:** when mirroring starts, a reminder to share Ruya's window; when Teams starts, a suggestion to mirror. Both can be turned off in Settings → General → Reminders.
@@ -72,7 +85,9 @@ Tick the apps you'll present and they become chips on the panel; drag a chip to 
 
 ## The control panel
 
-The panel floats on top, never takes the focus from the app you present, and is invisible to the audience. **?** lists every shortcut; **✕** tucks it away (the tray icon and `Win+Alt+Q` bring it back). While sharing, it shows what's mirrored with a live preview, the quick-switch chips, Live / Frozen / Covered, the tools, and your scenes. **˄** makes it compact; the strip (`Win+Alt+Q`) makes it smaller still.
+The panel floats on top, never takes the focus from the app you present, and is invisible to the audience. **?** lists every shortcut. While sharing, it shows what's mirrored with a live preview, the quick-switch chips, Live / Frozen / Covered, the tools, and your scenes. **˄** makes it compact.
+
+**✕** hides the panel; while sharing it shrinks it to a slim strip at the screen's edge instead (right-click the strip to hide Ruya altogether). `Win+Alt+Q`, a click on the tray icon, or starting `Ruya.exe` again brings it back. To quit, right-click the tray icon → **Quit Ruya**.
 
 | First run | After mirroring starts | While sharing, with scenes | Compact |
 |---|---|---|---|
@@ -88,11 +103,11 @@ The panel floats on top, never takes the focus from the app you present, and is 
 | `Win+Alt+Q` | Show or hide the panel (the strip while sharing) |
 | `Win+Alt+A` | Tile the app in front with what you mirror (up to 4) |
 | `Ctrl+1` · `2` · `3` | Zoom · draw · spotlight |
-| `Ctrl+4` | Fit the frame to the window under it |
+| `Ctrl+4` | Fit the region to the window under it (region shares) |
 | `Ctrl+5` | Redact |
 | `Alt+Shift+1…9` | Scene 1…9 |
 
-`Ctrl+1…5` and the scene keys belong to Ruya only while sharing. All of them can be changed in Settings.
+`Ctrl+1…5` and the scene keys belong to Ruya only while sharing; meanwhile, apps that use them (switching browser tabs with `Ctrl+1…4`, for example) don't get them. All of them can be changed in Settings.
 
 ## Private by design
 
@@ -101,13 +116,19 @@ The panel floats on top, never takes the focus from the app you present, and is 
 - **🌫️ Blur first.** Redaction is applied before any frame reaches the meeting app.
 - **📦 No install.** Unzip and run: no admin rights, no runtime to install.
 
-## Get started
+## Settings
 
-Download `Ruya-VERSION-win-x64.zip` (or `win-arm64`) from [Releases](https://github.com/aayoubi/ruya-rs/releases), unzip it anywhere and run `Ruya.exe`. It lives in the tray. Requires **Windows 11**, x64 or ARM64.
+Open them from the panel's ⚙ or the tray menu:
 
-The exe is not code-signed yet. SmartScreen may say "Windows protected your PC": click *More info → Run anyway*, or right-click the zip → *Properties* → *Unblock* before extracting.
+- **General:** the audience preview, Follow me, the compact panel, the reminders, and the welcome tour.
+- **Shortcuts:** every hotkey, changeable.
+- **Drawing:** the ink colour and width.
+- **Spotlight & zoom:** the spotlight's size and dimming, and the zoom level.
+- **Covered:** what the audience sees while covered: an animation (Pause, Aurora, Constellation, Ripples), a gradient, the blurred last picture, black, white, an image or a video, with your message ("One moment…" by default). Also *Start sharing as Covered*.
+- **Frame colours** for Live, Frozen and Covered.
+- **Scenes:** rename, reorder, remove.
 
-Settings live in `%APPDATA%\Ruya\settings.json`, the same file as the [C# Ruya](https://github.com/aayoubi/ruya-csharp): you can switch between the two and keep your hotkeys, colours and scenes.
+They are kept in `%APPDATA%\Ruya\settings.json`, the same file as the [C# Ruya](https://github.com/aayoubi/ruya-csharp): you can switch between the two and keep your hotkeys, colours and scenes.
 
 ## Questions
 
@@ -119,9 +140,21 @@ Settings live in `%APPDATA%\Ruya\settings.json`, the same file as the [C# Ruya](
 
 **I see a yellow border, or a mirror effect.** Some meeting apps draw their own border around a shared window. A mirror effect means the sharing window overlaps what it shows: Ruya warns you and offers to hide it.
 
+**Something went wrong.** Ruya keeps logs in `%LOCALAPPDATA%\Ruya\logs`: attach the latest one when you report a problem.
+
+**How do I uninstall it?** Quit Ruya, then delete `Ruya.exe`, `%LOCALAPPDATA%\Ruya` (logs) and `%APPDATA%\Ruya` (settings and scene thumbnails). Keep `%APPDATA%\Ruya` if you still use the C# Ruya: it shares the settings file.
+
 ## What's new in the Rust build
 
-Everything in the [C# app](https://github.com/aayoubi/ruya-csharp), plus: reminders to share Ruya's window and to mirror when Teams starts, a welcome tour, the badge's clock, a compact panel, scene thumbnails, drag to reorder chips and scenes, a toast when the state changes, notices with a fix button, a screen menu, accessible names, and a presenter-only caption on the sharing window. See [CHANGELOG.md](CHANGELOG.md).
+Everything in the [C# app](https://github.com/aayoubi/ruya-csharp), plus:
+
+- reminders to share Ruya's window, and to mirror when Teams starts;
+- a welcome tour, the badge's clock and a compact panel;
+- scene thumbnails, and chips and scenes you reorder by dragging;
+- a toast when the state changes, and notices with a button that fixes the problem;
+- a menu to pick a screen, names for screen readers, and a "What your audience sees" caption on the sharing window that only you see.
+
+Details in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
