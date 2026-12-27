@@ -1,4 +1,4 @@
-# Ruya for Windows (Rust)
+# Ruya for Windows
 
 *Ruya* (رؤية) is Arabic for "vision" or "sight".
 
