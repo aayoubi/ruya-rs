@@ -123,6 +123,10 @@ Settings live in `%APPDATA%\Ruya\settings.json`, the same file as the [C# Ruya](
 
 Everything in the [C# app](https://github.com/aayoubi/ruya-csharp), plus: reminders to share Ruya's window and to mirror when Teams starts, a welcome tour, the badge's clock, a compact panel, scene thumbnails, drag to reorder chips and scenes, a toast when the state changes, notices with a fix button, a screen menu, accessible names, and a presenter-only caption on the sharing window. See [CHANGELOG.md](CHANGELOG.md).
 
+## License
+
+[Apache License 2.0](LICENSE). Copies and modified versions must keep the copyright and the [NOTICE](NOTICE) file, which credits Ruya, and must say what they changed. The licence doesn't cover the name "Ruya" or its logo.
+
 ---
 
 ## Development
@@ -157,4 +161,4 @@ make dist             # release zips for x64 and ARM64: dist/Ruya-VERSION-win-{x
 
 The C# app ([aayoubi/ruya-csharp](https://github.com/aayoubi/ruya-csharp)) is the authority on behaviour: its specs, in `docs/superpowers/specs/`, are what this port follows.
 
-**Releasing:** `make dist`, then go through `docs/qa-checklist.md` on x64 and ARM64. Each zip holds `Ruya.exe` (self-contained: the C runtime is linked statically) and this README. Guidance for coding agents is in [AGENTS.md](AGENTS.md).
+**Releasing:** `make dist`, then go through `docs/qa-checklist.md` on x64 and ARM64. Each zip holds `Ruya.exe` (self-contained: the C runtime is linked statically), this README, LICENSE and NOTICE. Guidance for coding agents is in [AGENTS.md](AGENTS.md).

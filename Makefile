@@ -50,7 +50,7 @@ dist:
 	@for arch in x64 arm64; do \
 		target=$$([ $$arch = arm64 ] && echo aarch64-pc-windows-msvc || echo x86_64-pc-windows-msvc); \
 		$(CARGO) build --release -p ruya-app --target $$target || exit 1; \
-		zip -j -X -q -o dist/Ruya-$(VERSION)-win-$$arch.zip.new $(CARGO_TARGET_DIR)/$$target/release/Ruya.exe README.md || exit 1; \
+		zip -j -X -q -o dist/Ruya-$(VERSION)-win-$$arch.zip.new $(CARGO_TARGET_DIR)/$$target/release/Ruya.exe README.md LICENSE NOTICE || exit 1; \
 		mv -f dist/Ruya-$(VERSION)-win-$$arch.zip.new dist/Ruya-$(VERSION)-win-$$arch.zip; \
 		echo "dist/Ruya-$(VERSION)-win-$$arch.zip"; \
 	done
