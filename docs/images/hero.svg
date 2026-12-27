@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Ruya: share only the part of your screen that matters in Microsoft Teams">
+  <title>Ruya: share only what matters in Microsoft Teams</title>
+  <style>
+    .t { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+    .bracket { fill: none; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round;
+               animation: state 9s infinite steps(1); }
+    @keyframes state { 0% { stroke: #E5484D; } 33.333% { stroke: #3E8EED; } 66.666% { stroke: #8B8D98; } }
+    .pill { animation: state-fill 9s infinite steps(1); }
+    @keyframes state-fill { 0% { fill: #E5484D; } 33.333% { fill: #3E8EED; } 66.666% { fill: #8B8D98; } }
+    .lbl { opacity: 0; animation: show 9s infinite steps(1); }
+    .l2 { animation-delay: -6s; } .l3 { animation-delay: -3s; }
+    @keyframes show { 0% { opacity: 1; } 33.333% { opacity: 0; } }
+    .breathe { animation: breathe 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes breathe { 50% { transform: scale(1.04); } }
+    .dot { animation: blink 1.5s ease-in-out infinite; }
+    @keyframes blink { 50% { opacity: .25; } }
+    .float1 { animation: float 7s ease-in-out infinite; }
+    .float2 { animation: float 9s ease-in-out infinite reverse; }
+    @keyframes float { 50% { transform: translateY(-10px); } }
+  </style>
+  <rect width="1200" height="420" rx="28" fill="#FFF8EC"/>
+  <g class="t">
+    <text x="600" y="92" text-anchor="middle" font-size="22" font-weight="800" letter-spacing="5" fill="#6D4AD8">RUYA · SCREEN SHARING FOR MICROSOFT TEAMS</text>
+    <g class="breathe">
+      <text x="600" y="215" text-anchor="middle" font-size="64" font-weight="850" fill="#06080F">Share only what matters</text>
+      <text x="600" y="300" text-anchor="middle" font-size="64" font-weight="850" fill="#06080F">in <tspan fill="#6D4AD8">Teams</tspan>.</text>
+      <!-- the peephole: four corner brackets around the headline -->
+      <path class="bracket" d="M110 190 V124 H176"/>
+      <path class="bracket" d="M1024 124 H1090 V190"/>
+      <path class="bracket" d="M1090 270 V336 H1024"/>
+      <path class="bracket" d="M176 336 H110 V270"/>
+    </g>
+    <!-- state pill -->
+    <g transform="translate(600 372)">
+      <rect class="pill" x="-80" y="-22" width="160" height="44" rx="22"/>
+      <circle class="dot" cx="-50" cy="0" r="7" fill="#06080F"/>
+      <text class="lbl l1" x="10" y="8" text-anchor="middle" font-size="20" font-weight="800" fill="#06080F" letter-spacing="2">LIVE</text>
+      <text class="lbl l2" x="10" y="8" text-anchor="middle" font-size="20" font-weight="800" fill="#06080F" letter-spacing="2">FROZEN</text>
+      <text class="lbl l3" x="10" y="8" text-anchor="middle" font-size="20" font-weight="800" fill="#06080F" letter-spacing="2">COVERED</text>
+    </g>
+  </g>
+</svg>

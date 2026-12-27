@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 500" width="900" height="500" role="img" aria-label="Drawing on the shared area: freehand, straight line and rectangle">
+<title>Annotate while you present</title>
+<style>
+text { font-family: "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+.cur { animation: cur 12s infinite linear; } @keyframes cur { 0% { transform: translate(260px,330px); } 8% { transform: translate(300px,250px); } 12.0% { transform: translate(365.6px,160.8px); } 13.0% { transform: translate(374.3px,149.2px); } 14.0% { transform: translate(386.1px,139.6px); } 15.0% { transform: translate(401.6px,132.9px); } 16.0% { transform: translate(420.5px,129.4px); } 17.0% { transform: translate(440.9px,129.5px); } 18.0% { transform: translate(459.6px,133.2px); } 19.0% { transform: translate(474.8px,140.2px); } 20.0% { transform: translate(486.4px,149.9px); } 21.0% { transform: translate(494.9px,161.6px); } 22.0% { transform: translate(499.9px,174.4px); } 23.0% { transform: translate(499.4px,187.2px); } 24.0% { transform: translate(492.1px,199.0px); } 25.0% { transform: translate(478.3px,209.0px); } 26.0% { transform: translate(460.7px,216.3px); } 27.0% { transform: translate(441.9px,220.3px); } 28.0% { transform: translate(423.0px,220.7px); } 29.0% { transform: translate(404.1px,217.6px); } 30.0% { transform: translate(385.9px,211.1px); } 31.0% { transform: translate(370.9px,201.8px); } 32.0% { transform: translate(361.8px,190.4px); } 33.0% { transform: translate(359.6px,177.7px); } 34.0% { transform: translate(363.4px,164.8px); } 35.0% { transform: translate(371.2px,152.8px); } 36.0% { transform: translate(381.9px,142.5px); } 40% { transform: translate(500px,200px); } 44% { transform: translate(500px,200px); } 58% { transform: translate(640px,300px); } 62% { transform: translate(600px,296px); } 66% { transform: translate(600px,296px); } 80% { transform: translate(770px,372px); } 86% { transform: translate(770px,372px); } 90% { transform: translate(520px,120px); } 100% { transform: translate(260px,330px); } }
+.loop { stroke-dasharray: 420; animation: loop 12s infinite linear; } @keyframes loop { 0%,12% { stroke-dashoffset: 420; } 36%,92% { stroke-dashoffset: 0; opacity: 1; } 96%,100% { stroke-dashoffset: 0; opacity: 0; } }
+.line { stroke-dasharray: 172; animation: line 12s infinite linear; } @keyframes line { 0%,44% { stroke-dashoffset: 172; opacity: 1; } 58%,92% { stroke-dashoffset: 0; opacity: 1; } 96%,100% { opacity: 0; stroke-dashoffset: 0; } }
+.box { transform-box: fill-box; transform-origin: 0 0; animation: box 12s infinite linear; } @keyframes box { 0%,66% { transform: scale(0); opacity: 1; } 80%,92% { transform: scale(1); opacity: 1; } 96%,100% { transform: scale(1); opacity: 0; } }
+.k1 { animation: k1 12s infinite step-end; } @keyframes k1 { 0% { opacity: 1; } 40% { opacity: 0; } }
+.k2 { animation: k2 12s infinite step-end; } @keyframes k2 { 0% { opacity: 0; } 40% { opacity: 1; } 62% { opacity: 0; } }
+.k3 { animation: k3 12s infinite step-end; } @keyframes k3 { 0% { opacity: 0; } 62% { opacity: 1; } 88% { opacity: 0; } }
+.k4 { animation: k4 12s infinite step-end; } @keyframes k4 { 0% { opacity: 0; } 88% { opacity: 1; } }
+.rip { transform-box: fill-box; transform-origin: center; animation: rip 12s infinite ease-out; } @keyframes rip { 0%,86% { transform: scale(.2); opacity: 0; } 87% { opacity: 1; transform: scale(.2); } 92%,100% { transform: scale(1.6); opacity: 0; } }
+</style>
+<rect width="900" height="500" rx="24" fill="#FFF8EC"/>
+
+<rect x="30" y="30" width="840" height="440" rx="18" fill="#FFFFFF" stroke="#06080F" stroke-width="4"/>
+<text x="64" y="80" font-size="24" font-weight="800" fill="#06080F">Latency after the cache change</text>
+<text x="64" y="106" font-size="15" fill="#6E6878">p95, milliseconds · last 14 days</text>
+<line x1="64" y1="400" x2="836" y2="400" stroke="#E2DCEC" stroke-width="2"/>
+<polyline points="64,330 130,320 196,326 262,300 328,290 394,240 430,170 466,250 532,330 598,350 664,356 730,360 796,358 836,362" fill="none" stroke="#6D4AD8" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="430" cy="170" r="7" fill="#6D4AD8"/>
+<rect x="608" y="306" width="154" height="58" rx="10" fill="#F3F0F7"/>
+<text x="624" y="332" font-size="15" font-weight="700" fill="#06080F">Cache enabled</text>
+<text x="624" y="352" font-size="13" fill="#6E6878">Day 8 · −62 %</text>
+<!-- ink -->
+<path class="loop" d="M365.6 160.8 L374.3 149.2 L386.1 139.6 L401.6 132.9 L420.5 129.4 L440.9 129.5 L459.6 133.2 L474.8 140.2 L486.4 149.9 L494.9 161.6 L499.9 174.4 L499.4 187.2 L492.1 199.0 L478.3 209.0 L460.7 216.3 L441.9 220.3 L423.0 220.7 L404.1 217.6 L385.9 211.1 L370.9 201.8 L361.8 190.4 L359.6 177.7 L363.4 164.8 L371.2 152.8 L381.9 142.5" fill="none" stroke="#FACC15" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path class="line" d="M500 200 L640 300" fill="none" stroke="#FACC15" stroke-width="7" stroke-linecap="round"/>
+<rect class="box" x="600" y="298" width="170" height="74" rx="4" fill="none" stroke="#FACC15" stroke-width="7"/>
+<circle class="rip" cx="520" cy="120" r="22" fill="none" stroke="#FACC15" stroke-width="5"/>
+<path class="cur" d="M0 0 L0 22 L6 16 L11 27 L15 25 L10 14 L18 14 Z" fill="#FFFFFF" stroke="#06080F" stroke-width="2" stroke-linejoin="round"/>
+<g class="k1"><rect x="64" y="420" width="266.4" height="38" rx="10" fill="#06080F"/><rect x="64" y="420" width="266.4" height="33" rx="10" fill="#2B2833"/><text x="197.2" y="443" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Ctrl+2 · draw on, then drag</text></g>
+<g class="k2"><rect x="64" y="420" width="257.2" height="38" rx="10" fill="#06080F"/><rect x="64" y="420" width="257.2" height="33" rx="10" fill="#2B2833"/><text x="192.6" y="443" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Hold Shift · straight line</text></g>
+<g class="k3"><rect x="64" y="420" width="349.2" height="38" rx="10" fill="#06080F"/><rect x="64" y="420" width="349.2" height="33" rx="10" fill="#2B2833"/><text x="238.6" y="443" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Hold Ctrl · rectangle (Alt · circle)</text></g>
+<g class="k4"><rect x="64" y="420" width="349.2" height="38" rx="10" fill="#06080F"/><rect x="64" y="420" width="349.2" height="33" rx="10" fill="#2B2833"/><text x="238.6" y="443" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Click ripples · Win+Alt+E clears ink</text></g>
+
+</svg>

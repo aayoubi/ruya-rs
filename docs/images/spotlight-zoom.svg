@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 545" width="900" height="545" role="img" aria-label="Spotlight and zoom, as the Teams audience sees them">
+<title>Spotlight and zoom</title>
+<style>
+text { font-family: "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+.hole { animation: hole 14s infinite ease-in-out; } @keyframes hole { 0% { transform: translate(180px,165px); } 12% { transform: translate(430px,165px); } 24% { transform: translate(680px,165px); } 36% { transform: translate(430px,335px); } 50% { transform: translate(180px,165px); } }
+.cur { animation: cur 14s infinite ease-in-out; } @keyframes cur { 0% { transform: translate(180px,165px); } 12% { transform: translate(430px,165px); } 24% { transform: translate(680px,165px); } 36% { transform: translate(430px,335px); } 50% { transform: translate(180px,165px); } 58% { transform: translate(450px,250px); } 66% { transform: translate(450px,250px); } 84% { transform: translate(450px,250px); } 92% { transform: translate(450px,250px); } 100% { transform: translate(180px,165px); } }
+.spot { animation: spot 14s infinite step-end; } @keyframes spot { 0% { opacity: 1; } 50% { opacity: 0; } }
+.zoomOn { animation: zoomOn 14s infinite step-end; } @keyframes zoomOn { 0% { opacity: 0; } 50% { opacity: 1; } }
+.k1 { animation: k1 14s infinite step-end; } @keyframes k1 { 0% { opacity: 1; } 50% { opacity: 0; } }
+.k2 { animation: k2 14s infinite step-end; } @keyframes k2 { 0% { opacity: 0; } 50% { opacity: 1; } }
+.zoom { animation: zoom 14s infinite ease-in-out; } @keyframes zoom { 0%,50% { transform: translate(0,0) scale(1); } 58%,66% { transform: translate(-830px,-270px) scale(2); } 84%,92% { transform: translate(-750px,-350px) scale(2); } 100% { transform: translate(0,0) scale(1); } }
+</style>
+<rect width="900" height="545" rx="24" fill="#FFF8EC"/>
+
+<defs>
+  <mask id="m"><rect width="900" height="500" fill="#FFFFFF"/><circle class="hole" cx="0" cy="0" r="95" fill="#000000"/></mask>
+  <clipPath id="clip"><rect x="30" y="30" width="840" height="440" rx="16"/></clipPath>
+</defs>
+<rect x="22" y="22" width="856" height="456" rx="20" fill="#1F1D29"/>
+<g clip-path="url(#clip)">
+  <g class="zoom"><rect x="30" y="30" width="840" height="440" rx="16" fill="#FFFFFF"/><text x="60" y="78" font-size="22" font-weight="800" fill="#06080F">How a request flows</text><rect x="80" y="120" width="200" height="90" rx="14" fill="#3E8EED" fill-opacity=".14" stroke="#3E8EED" stroke-width="3"/><text x="180" y="172" text-anchor="middle" font-size="18" font-weight="700" fill="#06080F">Request</text><rect x="330" y="120" width="200" height="90" rx="14" fill="#8B5CF6" fill-opacity=".14" stroke="#8B5CF6" stroke-width="3"/><text x="430" y="172" text-anchor="middle" font-size="18" font-weight="700" fill="#06080F">Auth</text><rect x="580" y="120" width="200" height="90" rx="14" fill="#46A758" fill-opacity=".14" stroke="#46A758" stroke-width="3"/><text x="680" y="172" text-anchor="middle" font-size="18" font-weight="700" fill="#06080F">Cache</text><rect x="330" y="290" width="200" height="90" rx="14" fill="#E5484D" fill-opacity=".14" stroke="#E5484D" stroke-width="3"/><text x="430" y="342" text-anchor="middle" font-size="18" font-weight="700" fill="#06080F">Database</text><path d="M280 165 H330 M530 165 H580 M430 210 V290" stroke="#06080F" stroke-width="3" fill="none"/><text x="600" y="330" font-size="13" fill="#6E6878">miss → read-through, TTL 30 s</text><text x="60" y="440" font-size="12" fill="#6E6878">p95 45 ms · 12k rps</text></g>
+  <g class="spot"><rect width="900" height="500" fill="#06080F" opacity=".72" mask="url(#m)"/></g>
+</g>
+<path class="cur" d="M0 0 L0 22 L6 16 L11 27 L15 25 L10 14 L18 14 Z" fill="#FFFFFF" stroke="#06080F" stroke-width="2" stroke-linejoin="round"/>
+<g class="k1"><rect x="48" y="420" width="360" height="38" rx="10" fill="#06080F"/><rect x="48" y="420" width="360" height="33" rx="10" fill="#2B2833"/><text x="228.0" y="443" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Ctrl+3 · Spotlight follows your pointer</text></g>
+<g class="k2"><rect x="48" y="420" width="360" height="38" rx="10" fill="#06080F"/><rect x="48" y="420" width="360" height="33" rx="10" fill="#2B2833"/><text x="228.0" y="443" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Ctrl+1 · Zoom 2×, follows your pointer</text></g>
+<text x="450" y="520" text-anchor="middle" font-size="15" font-weight="700" fill="#06080F">What the Teams audience sees · only they get the effect, your screen stays normal</text>
+
+</svg>

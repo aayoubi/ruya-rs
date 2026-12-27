@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 460" width="1050" height="460" role="img" aria-label="Redaction: boxes you drag are blurred for the Teams audience">
+<title>Redact</title>
+<style>
+text { font-family: "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+.grow { transform-box: fill-box; transform-origin: 0 0; } .g1 { animation: g1 10s infinite linear; } .g2 { animation: g2 10s infinite linear; } @keyframes g1 { 0%,12% { transform: scale(0); } 28%,96% { transform: scale(1); } 100% { transform: scale(0); } } @keyframes g2 { 0%,44% { transform: scale(0); } 60%,96% { transform: scale(1); } 100% { transform: scale(0); } }
+.b1 { animation: b1 10s infinite step-end; } @keyframes b1 { 0% { opacity: 0; } 28% { opacity: 1; } 96% { opacity: 0; } }
+.b2 { animation: b2 10s infinite step-end; } @keyframes b2 { 0% { opacity: 0; } 60% { opacity: 1; } 96% { opacity: 0; } }
+.k { animation: k 10s infinite step-end; } @keyframes k { 0% { opacity: 1; } 96% { opacity: 0; } }
+.cur { animation: cur 10s infinite ease-in-out; } @keyframes cur { 0% { transform: translate(300px,360px); } 10% { transform: translate(166px,130px); } 12% { transform: translate(166px,130px); } 28% { transform: translate(396px,160px); } 36% { transform: translate(396px,160px); } 42% { transform: translate(166px,285px); } 44% { transform: translate(166px,285px); } 60% { transform: translate(420px,316px); } 75% { transform: translate(420px,316px); } 100% { transform: translate(300px,360px); } }
+</style>
+<rect width="1050" height="460" rx="24" fill="#FFF8EC"/>
+
+<text x="270" y="44" text-anchor="middle" font-size="15" font-weight="800" letter-spacing="3" fill="#6D4AD8">YOUR SCREEN</text>
+<text x="770" y="44" text-anchor="middle" font-size="15" font-weight="800" letter-spacing="3" fill="#6D4AD8">WHAT THEY SEE IN TEAMS</text>
+<defs><filter id="blur" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>
+<clipPath id="k1"><rect x="666" y="126" width="290" height="40"/></clipPath><clipPath id="k2"><rect x="666" y="282" width="290" height="40"/></clipPath></defs>
+<rect x="50" y="64" width="440" height="300" rx="14" fill="#FFFFFF" stroke="#06080F" stroke-width="3"/><text x="74" y="108" font-size="20" font-weight="800" fill="#06080F">Account settings</text><text x="74" y="156" font-size="13" fill="#6E6878">Customer</text><text x="180" y="156" font-size="16" font-weight="600" fill="#06080F" >Dana Whitfield</text><text x="74" y="208" font-size="13" fill="#6E6878">Email</text><text x="180" y="208" font-size="16" font-weight="600" fill="#06080F" >dana.w@example.com</text><text x="74" y="260" font-size="13" fill="#6E6878">Plan</text><text x="180" y="260" font-size="16" font-weight="600" fill="#06080F" >Enterprise · 240 seats</text><text x="74" y="312" font-size="13" fill="#6E6878">API key</text><text x="180" y="312" font-size="16" font-weight="600" fill="#06080F" font-family="Consolas,monospace">sk_live_7f3a9c21e04b88d1</text>
+<rect class="grow g1" x="166" y="126" width="290" height="40" rx="6" fill="#6D4AD8" fill-opacity=".08" stroke="#6D4AD8" stroke-width="3" stroke-dasharray="8 6"/>
+<rect class="grow g2" x="166" y="282" width="290" height="40" rx="6" fill="#6D4AD8" fill-opacity=".08" stroke="#6D4AD8" stroke-width="3" stroke-dasharray="8 6"/>
+<g class="b1"><rect x="352" y="112" width="78" height="20" rx="10" fill="#6D4AD8"/><text x="391" y="126" text-anchor="middle" font-size="11" font-weight="800" fill="#FFFFFF">Redacted</text></g>
+<g class="b2"><rect x="352" y="268" width="78" height="20" rx="10" fill="#6D4AD8"/><text x="391" y="282" text-anchor="middle" font-size="11" font-weight="800" fill="#FFFFFF">Redacted</text></g>
+<path class="cur" d="M0 0 L0 22 L6 16 L11 27 L15 25 L10 14 L18 14 Z" fill="#FFFFFF" stroke="#06080F" stroke-width="2" stroke-linejoin="round"/>
+<rect x="540" y="56" width="460" height="320" rx="18" fill="#1F1D29" stroke="#06080F" stroke-width="4"/>
+<rect x="550" y="64" width="440" height="300" rx="14" fill="#FFFFFF" stroke="none"/><text x="574" y="108" font-size="20" font-weight="800" fill="#06080F">Account settings</text><text x="574" y="156" font-size="13" fill="#6E6878">Customer</text><text x="680" y="156" font-size="16" font-weight="600" fill="#06080F" >Dana Whitfield</text><text x="574" y="208" font-size="13" fill="#6E6878">Email</text><text x="680" y="208" font-size="16" font-weight="600" fill="#06080F" >dana.w@example.com</text><text x="574" y="260" font-size="13" fill="#6E6878">Plan</text><text x="680" y="260" font-size="16" font-weight="600" fill="#06080F" >Enterprise · 240 seats</text><text x="574" y="312" font-size="13" fill="#6E6878">API key</text><text x="680" y="312" font-size="16" font-weight="600" fill="#06080F" font-family="Consolas,monospace">sk_live_7f3a9c21e04b88d1</text>
+<g class="b1"><rect x="666" y="126" width="290" height="40" fill="#FFFFFF"/><g clip-path="url(#k1)"><g filter="url(#blur)"><text x="680" y="156" font-size="16" font-weight="600" fill="#06080F">Dana Whitfield</text><rect x="660" y="120" width="300" height="52" fill="#B8B0C8" opacity=".55"/></g></g></g>
+<g class="b2"><rect x="666" y="282" width="290" height="40" fill="#FFFFFF"/><g clip-path="url(#k2)"><g filter="url(#blur)"><text x="680" y="312" font-size="16" font-family="Consolas,monospace" fill="#06080F">sk_live_7f3a9c21e04b88d1</text><rect x="660" y="276" width="300" height="52" fill="#B8B0C8" opacity=".55"/></g></g></g>
+<g class="k"><rect x="50" y="396" width="470" height="38" rx="10" fill="#06080F"/><rect x="50" y="396" width="470" height="33" rx="10" fill="#2B2833"/><text x="285.0" y="419" text-anchor="middle" font-size="15" font-weight="700" fill="#FFF8EC">Ctrl+5 · redact on, then drag over anything private</text></g>
+<text x="540" y="420" font-size="14" fill="#3D4554">Blurred from the very first frame, Live and Frozen.</text>
+
+</svg>
