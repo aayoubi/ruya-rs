@@ -8,7 +8,7 @@
 
 Ruya mirrors what you pick into one plain window, **"🟢 Ruya Sharing Window"**, live and at full quality. Your meeting app shares that window, so it only ever sees what you mirror. A notification, a chat or a browser tab outside it never reaches the audience.
 
-This is the Rust + [gpui-kit](https://crates.io/crates/gpui-kit) rewrite of the C# Ruya: the same app as a single self-contained exe, with a few extras (see [What's new in the Rust build](#whats-new-in-the-rust-build)).
+This is the Rust + [gpui-kit](https://crates.io/crates/gpui-kit) rewrite of the [C# Ruya](https://github.com/aayoubi/ruya-csharp): the same app as a single self-contained exe, with a few extras (see [What's new in the Rust build](#whats-new-in-the-rust-build)).
 
 ## In three steps
 
@@ -107,7 +107,7 @@ Download `Ruya-VERSION-win-x64.zip` (or `win-arm64`) from [Releases](https://git
 
 The exe is not code-signed yet. SmartScreen may say "Windows protected your PC": click *More info → Run anyway*, or right-click the zip → *Properties* → *Unblock* before extracting.
 
-Settings live in `%APPDATA%\Ruya\settings.json`, the same file as the C# Ruya: you can switch between the two and keep your hotkeys, colours and scenes.
+Settings live in `%APPDATA%\Ruya\settings.json`, the same file as the [C# Ruya](https://github.com/aayoubi/ruya-csharp): you can switch between the two and keep your hotkeys, colours and scenes.
 
 ## Questions
 
@@ -121,7 +121,7 @@ Settings live in `%APPDATA%\Ruya\settings.json`, the same file as the C# Ruya: y
 
 ## What's new in the Rust build
 
-Everything in the C# app, plus: reminders to share Ruya's window and to mirror when Teams starts, a welcome tour, the badge's clock, a compact panel, scene thumbnails, drag to reorder chips and scenes, a toast when the state changes, notices with a fix button, a screen menu, accessible names, and a presenter-only caption on the sharing window. See [CHANGELOG.md](CHANGELOG.md).
+Everything in the [C# app](https://github.com/aayoubi/ruya-csharp), plus: reminders to share Ruya's window and to mirror when Teams starts, a welcome tour, the badge's clock, a compact panel, scene thumbnails, drag to reorder chips and scenes, a toast when the state changes, notices with a fix button, a screen menu, accessible names, and a presenter-only caption on the sharing window. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -149,10 +149,12 @@ make test-desktop     # tests that open windows on the desktop (no input)
 make test-input       # tests that press keys, click and take focus: hands off the keyboard!
 make ui-renders       # a PNG of every window and popup in light and dark, in dist/ui/
 make share REGION=100,100,1280,720   # mirror a region headless; type live / freeze / cover / quit
-make parity           # every ported C# test has a Rust test of the same name
+make parity           # every ported C# test has a Rust test of the same name (needs a ruya-csharp clone; CSHARP=../guckloch by default)
 make dist             # release zips for x64 and ARM64: dist/Ruya-VERSION-win-{x64,arm64}.zip
 ```
 
 **Why `shaders/` is checked in:** GPUI compiles its Direct3D shaders with Windows' `fxc.exe` at build time. Cross-built from Linux, it can't: debug builds get empty shaders (no window can open) and release builds refuse to build. So `tools/gpui-shaders` compiles them once on Windows, and `.cargo/config.toml` points GPUI at the result. Run `make shaders` after upgrading GPUI.
+
+The C# app ([aayoubi/ruya-csharp](https://github.com/aayoubi/ruya-csharp)) is the authority on behaviour: its specs, in `docs/superpowers/specs/`, are what this port follows.
 
 **Releasing:** `make dist`, then go through `docs/qa-checklist.md` on x64 and ARM64. Each zip holds `Ruya.exe` (self-contained: the C runtime is linked statically) and this README. Guidance for coding agents is in [AGENTS.md](AGENTS.md).
