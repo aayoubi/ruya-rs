@@ -4,6 +4,8 @@ All notable changes to Ruya (Rust). The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Changed
 
 - **"Mirror" on the start actions** (C# spec `2026-12-16-mirror-wording-and-recent-windows-design.md`). Ruya mirrors what you pick into its own window, which the meeting app then shares; the buttons now say so. The tray menu says **Mirror a region… / Mirror a window… / Stop mirroring**, the list says **Mirror selected (n)**, the pickers say "…to mirror", the panel's status label is **Mirroring**, and its Stop button says **Stop mirroring**. Text about the audience keeps "share".
