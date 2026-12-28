@@ -7,7 +7,7 @@ Derived from README, CHANGELOG (v0.1.0 + Unreleased), `docs/qa-checklist.md`, th
 | ID | Feature |
 |---|---|
 | A1 | **Share region**: full-screen picker, drag a rectangle (themed hint pill, lavender selection). |
-| A2 | **Share window**: click a window, then crop inside it (e.g. hide a browser URL bar). |
+| A2 | **Share window**: click a window, then crop inside it (e.g. hide a browser URL bar). The app's dialogs, menus and pop-ups are included (Rust, Windows 11 24H2+). |
 | A3 | **Window list (▾)**: open apps with icon, title, app name; minimized included; Ruya's own windows excluded; picking shares it whole, restores and brings it to front. |
 | A4 | **Share screen**: one monitor shares at once; several are listed left to right with size and "primary". |
 | A5 | **Switch while sharing (⧉)**: list of screens (shared one marked) then windows; picking switches without the meeting app re-picking. |
@@ -20,6 +20,7 @@ Derived from README, CHANGELOG (v0.1.0 + Unreleased), `docs/qa-checklist.md`, th
 | A12 | **Scenes**: "＋ Save scene" (region or window + crop), numbered chips, `Alt+Shift+1…9`; window scenes re-find the app by exe + class (+ title) after restarts; closed app → notice, share kept. Rename/reorder/remove in Settings. Max 9. |
 | A13 | **Target lost**: shared window closes → Covered + notice; minimized → overlays hide, last frame held, notice; restore resumes. Tiled window closes → placeholder cell + notice, then reflow; none left → Covered. |
 | A14 | **"Sharing" line**: names what the audience sees (title · app (· cropped), "Screen 2 · 2560 × 1440", "Region 800 × 600 on Screen 1", "Tiled · n windows: …", "Arranged · n windows: …"); follows title changes. |
+| A15 | **Hidden apps** (Rust only): Settings → Hidden apps lists apps by exe (picked from running apps); in screen and region shares their windows (owned pop-ups and helper-process pop-ups included) reach the audience as gray areas with the app's name, only the visible parts, burned into the frame so Frozen keeps them. **Hide Windows notifications** grays Windows' own notification pop-ups. Never in window or tiled shares. Persisted (`hiddenApps`, `hideWindowsNotifications`). |
 
 ## B. Output window ("Sharing Region")
 

@@ -307,3 +307,55 @@ fn win_tiled_frozen_to_single_keeps_that_windows_frozen_frame() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(GREEN, seen.lock().unwrap().centre);
 }
+
+// ---- hidden apps ----
+
+/// A hidden app's window (this test's own exe stands in for Teams) reaches the audience of a region
+/// share as the Covered frame colour, Live and Frozen; what is around it does not.
+#[test]
+#[ignore = "desktop"]
+fn screen_share_grays_a_hidden_app_live_and_frozen() {
+    use ruya_session::Backend as _;
+    let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_lowercase();
+    let settings = AppSettings { hidden_apps: vec![exe], ..AppSettings::default() };
+    let covered = 0xFF000000 | u32::from_str_radix(settings.colors.covered.trim_start_matches('#'), 16).unwrap();
+    let seen = Arc::new(Mutex::new((0u32, 0u32)));
+    let s = seen.clone();
+    // The region: 520 × 440 from (200, 200); the window's centre is at 260, 220
+    // of the picture, and 10, 10 is outside it.
+    let desk = Desk::new(
+        move |b| {
+            b.with_preview(Arc::new(move |f: PreviewFrame| {
+                let at = |x: u32, y: u32| f.pixel(x * f.width / 520, y * f.height / 440);
+                *s.lock().unwrap() = (at(260, 220), at(10, 10));
+            }))
+        },
+        settings,
+    );
+    let w = blue();
+    desk.on(|s| {
+        let monitors = s.backend().monitors();
+        let r = RectI::new(200, 200, 520, 440); // around blue() at 300, 300
+        s.set_preview_enabled(true);
+        s.start(CaptureTarget::region(r, ruya_session::Monitor::for_rect(&monitors, r))).unwrap();
+    });
+    let wait = |what: &str, ok: &dyn Fn((u32, u32)) -> bool| {
+        let end = Instant::now() + Duration::from_secs(3);
+        loop {
+            desk.on(|_| ());
+            let now = *seen.lock().unwrap();
+            if ok(now) {
+                return;
+            }
+            assert!(Instant::now() < end, "no {what} within 3 s: {now:08X?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait("gray window", &|(centre, outside)| centre == covered && outside != covered);
+    w.move_to(RectI::new(310, 300, 320, 240)); // a new frame, then freeze on it
+    desk.on(|s| s.set_state(PresentationState::Frozen));
+    std::thread::sleep(Duration::from_millis(300));
+    wait("gray window while frozen", &|(centre, _)| centre == covered);
+    desk.on(|s| s.stop());
+    drop(w);
+}

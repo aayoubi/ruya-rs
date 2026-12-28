@@ -15,6 +15,9 @@ Most items need a person: `make check`, `make test-desktop` and `make test-input
 - [ ] Window mode: pick Edge, crop below the URL bar. The far end never sees the URL bar, including while you move and resize Edge
 - [ ] The output window hidden behind other windows still updates at the far end
 - [ ] The output window on a second monitor works
+- [ ] Window mode: the shared app opens a modal dialog (Save as, a confirmation): the far end sees it over the window (Windows 11 24H2 and later)
+- [ ] Settings → Hidden apps: hide Teams and Outlook, share a screen; a Teams chat pop-up, a Teams window and an Outlook reminder reach the far end as gray areas with the app's name, also while Frozen; a window in front of Teams cuts its gray area; sharing the Teams window itself shows it
+- [ ] Hidden apps with **Hide Windows notifications** on: a Windows toast (new Outlook, or any app's notification) is a gray area at the far end
 
 ### Control panel
 - [ ] Starting Ruya opens the panel (bottom-right of the main screen on first run)
