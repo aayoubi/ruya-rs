@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use ruya_core::effects::Hiding;
 use ruya_core::geometry::{CropInsets, PointI, RectI, SizeI};
 use ruya_core::presentation::{PresentationState, RenderOverlays, TiledOverlays};
 use ruya_core::scenes::WindowCandidate;
@@ -76,6 +77,8 @@ pub trait Pipeline {
     fn redraw_handle(&self) -> Redraw;
     /// Replaces the placeholder; a notice for the presenter when the setting can't be honoured.
     fn set_placeholder(&mut self, placeholder: &PlaceholderSettings) -> Option<String>;
+    /// Grays hidden apps' windows in each new live frame (a monitor capture); `None`: stops.
+    fn set_hiding(&mut self, hiding: Option<Hiding>);
 }
 
 /// The tiled share's picture: the tiles' pipelines draw into their own targets, the tiler scales

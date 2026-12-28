@@ -147,6 +147,10 @@ impl Pipeline for WinPipeline {
         Arc::new(move || r())
     }
 
+    fn set_hiding(&mut self, hiding: Option<ruya_core::effects::Hiding>) {
+        self.render.set_hiding(hiding);
+    }
+
     fn set_placeholder(&mut self, p: &PlaceholderSettings) -> Option<String> {
         let (mut placeholder, error) = ruya_win::graphics::placeholders::create(&self.gpu, p);
         placeholder.set_frame_ready(self.render.redraw_handle());

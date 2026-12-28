@@ -11,7 +11,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
-use ruya_core::effects::{Redactions, WindowRedactions, ZoomFollower};
+use ruya_core::effects::{HiddenApps, Hiding, Redactions, WindowRedactions, ZoomFollower};
 use ruya_core::geometry::{
     ArrangedLayout, ArrangedRects, Arrangement, CropInsets, OutputPlacement, PointI, RectI, RegionMath, TileLayout, TileStacking, Vec2,
 };
@@ -618,6 +618,7 @@ impl<B: Backend> Session<B> {
         match attached {
             Ok(tag) => {
                 tile.source_gen = tag;
+                tile.pipeline.set_hiding(hiding_for(&self.settings, target));
                 drop(old_watch);
             }
             Err(e) => {
@@ -1048,6 +1049,7 @@ impl<B: Backend> Session<B> {
         let mut notice = None;
         for t in &mut self.tiles {
             t.shared.zoom.set_target_level(level);
+            t.pipeline.set_hiding(hiding_for(&self.settings, &t.target));
             if placeholder_changed {
                 notice = notice.or(t.pipeline.set_placeholder(&self.settings.placeholder));
             }
@@ -1132,6 +1134,7 @@ impl<B: Backend> Session<B> {
                 };
                 if moved.is_ok() {
                     tile.target = CaptureTarget::Region(next);
+                    tile.pipeline.set_hiding(hiding_for(&self.settings, &tile.target));
                     tile.shared.set_rect(Some(region));
                     self.emit(SessionEvent::TargetScreenRectChanged(region));
                 }
@@ -1227,6 +1230,15 @@ impl<B: Backend> Drop for Session<B> {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Hidden apps are grayed in screen and region shares only: a window share shows only the window
+/// the presenter chose.
+fn hiding_for(settings: &AppSettings, target: &CaptureTarget) -> Option<Hiding> {
+    let CaptureTarget::Region(r) = target else { return None };
+    let apps = HiddenApps::from_settings(settings)?;
+    let color = crate::colors::to_rgba(&settings.colors.covered, [0.5, 0.5, 0.5, 1.0]);
+    Some(Hiding { apps, origin: r.monitor.bounds.top_left(), color })
 }
 
 fn region_crop(t: &RegionTarget) -> Crop {

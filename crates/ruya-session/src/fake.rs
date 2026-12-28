@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ruya_core::effects::Hiding;
 use ruya_core::geometry::{PointI, RectI, SizeI, TileLayout};
 use ruya_core::presentation::{PresentationState, RenderOverlays, TiledOverlays};
 use ruya_core::scenes::WindowCandidate;
@@ -41,6 +42,8 @@ pub struct PipelineRecord {
     pub crop: Option<Crop>,
     pub redraws: usize,
     pub placeholder: Option<PlaceholderSettings>,
+    /// The hiding in force (hidden apps).
+    pub hiding: Option<Hiding>,
     pub dropped: bool,
     overlays: Option<OverlaySource>,
 }
@@ -368,6 +371,10 @@ impl Pipeline for FakePipeline {
     fn set_placeholder(&mut self, placeholder: &PlaceholderSettings) -> Option<String> {
         lock(&self.record).placeholder = Some(placeholder.clone());
         (placeholder.kind == PlaceholderKind::Image && placeholder.path.is_none()).then(|| "No placeholder image was chosen.".to_string())
+    }
+
+    fn set_hiding(&mut self, hiding: Option<Hiding>) {
+        lock(&self.record).hiding = hiding;
     }
 }
 
