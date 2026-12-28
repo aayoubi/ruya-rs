@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::effects::{RedactBox, ViewRect};
+use crate::effects::{HiddenZone, RedactBox, ViewRect};
 use crate::geometry::Vec2;
 use crate::ink::{InkStroke, RippleFrame};
 
@@ -55,6 +55,10 @@ pub struct RenderOverlays {
     pub animating: bool,
     pub redactions: Vec<RedactBox>,
     pub fx_scale: f32,
+    /// Hidden apps' gray zones for a new live frame: burned into the retained frame (so Frozen
+    /// keeps them), filled with `hidden_color` (straight RGBA, 0–1). Set by the render loop.
+    pub hidden: Vec<HiddenZone>,
+    pub hidden_color: [f32; 4],
 }
 
 impl RenderOverlays {
@@ -71,6 +75,8 @@ impl RenderOverlays {
             animating: false,
             redactions: Vec::new(),
             fx_scale: 1.0,
+            hidden: Vec::new(),
+            hidden_color: [0.5, 0.5, 0.5, 1.0],
         }
     }
 

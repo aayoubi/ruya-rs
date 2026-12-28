@@ -334,6 +334,7 @@ impl TileShared {
             animating: !arranged && ((!covered && self.zoom.animating()) || (live && spotlight_on)),
             redactions: self.redactions.snapshot(),
             fx_scale,
+            ..RenderOverlays::empty()
         }
     }
 }
