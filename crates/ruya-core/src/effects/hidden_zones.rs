@@ -58,6 +58,15 @@ impl HiddenApps {
     }
 }
 
+/// Hiding for one monitor capture: what to hide, where the captured frame's top-left is on screen
+/// (texture → screen is `+origin`) and the zones' colour (straight RGBA, 0–1).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Hiding {
+    pub apps: HiddenApps,
+    pub origin: PointI,
+    pub color: [f32; 4],
+}
+
 /// A visible top-level window, as listed front to back.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DesktopWindow {

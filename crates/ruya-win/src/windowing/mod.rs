@@ -1,5 +1,6 @@
 //! Top-level windows: presenter-window patches, capture exclusion, window facts (C#: `Ruya.Windows/Windowing`).
 
+pub mod desktop;
 pub mod enumerator;
 pub mod exclusion;
 pub mod foreground;

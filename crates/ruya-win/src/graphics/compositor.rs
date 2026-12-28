@@ -1,15 +1,18 @@
 //! Renders one output frame: crop copy / retained frame / placeholder, then ink and cursor effects
-//! (C#: `Compositor`). Overlays are drawn on the target only, never into the retained texture.
+//! (C#: `Compositor`). Overlays are drawn on the target only, never into the retained texture,
+//! except hidden apps' gray zones: those are burned into it, so no later picture can show them.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ruya_core::effects::{RedactBox, ViewRect};
+use ruya_core::effects::{HiddenZone, RedactBox, ViewRect};
 use ruya_core::geometry::{RectI, SizeI, Vec2};
 use ruya_core::ink::{InkStroke, InkTool};
 use ruya_core::presentation::{FrameAction, RenderOverlays, SpotlightFx};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_USAGE_DEFAULT, ID3D11Texture2D};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
+};
 use windows::core::{Interface, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 
@@ -115,6 +118,9 @@ impl Compositor {
                         back: 1,
                     };
                     unsafe { ctx.CopySubresourceRegion(&retained, 0, 0, 0, 0, live, 0, Some(&b)) };
+                    if !overlays.hidden.is_empty() {
+                        gray_zones(&ctx.d2d, &retained, &overlays.hidden, overlays.hidden_color)?;
+                    }
                 }
             }
             (FrameAction::PresentLiveAndRetain, None) => placeholder = true,
@@ -148,11 +154,40 @@ fn ensure_retained(gpu: &Gpu, st: &mut State, size: SizeI) -> Result<ID3D11Textu
         return Ok(t.clone());
     }
     st.retained = None;
-    let desc =
-        texture_desc(size.width.max(1) as u32, size.height.max(1) as u32, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE.0 as u32, 0);
+    // A render target too: hidden zones are drawn into it.
+    let bind = (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32;
+    let desc = texture_desc(size.width.max(1) as u32, size.height.max(1) as u32, D3D11_USAGE_DEFAULT, bind, 0);
     let t = gpu.create_texture(&desc, None)?;
     st.retained = Some((t.clone(), size));
     Ok(t)
+}
+
+/// Zones at least this big show the app's name.
+const LABEL_MIN: SizeI = SizeI::new(120, 40);
+
+/// Fills hidden apps' zones into the retained frame, each with its app's name when there is room.
+fn gray_zones(dc: &ID2D1DeviceContext, retained: &ID3D11Texture2D, zones: &[HiddenZone], fill: [f32; 4]) -> Result<()> {
+    let target = bitmap(dc, retained, BitmapUse::Target)?;
+    unsafe {
+        dc.SetTarget(&target);
+        dc.BeginDraw();
+        dc.SetTransform(&IDENTITY);
+    }
+    let result = (|| {
+        let brush = unsafe { dc.CreateSolidColorBrush(&color([fill[0], fill[1], fill[2], 1.0]), None)? };
+        for z in zones {
+            let r = rect(z.rect.x as f32, z.rect.y as f32, z.rect.width as f32, z.rect.height as f32);
+            unsafe { dc.FillRectangle(&r, &brush) };
+            if z.rect.width >= LABEL_MIN.width && z.rect.height >= LABEL_MIN.height {
+                let em = (z.rect.height as f32 * 0.12).clamp(12.0, 28.0);
+                super::placeholders::draw_label(dc, r, &z.label, em)?;
+            }
+        }
+        Ok(())
+    })();
+    let end = unsafe { dc.EndDraw(None, None) };
+    unsafe { dc.SetTarget(None::<&ID2D1Image>) };
+    result.and(end)
 }
 
 /// Content space → screen space for a zoom view.

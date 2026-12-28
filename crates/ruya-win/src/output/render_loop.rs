@@ -5,14 +5,16 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use ruya_core::effects::{HiddenZones, Hiding};
 use ruya_core::geometry::{RectI, SizeI};
 use ruya_core::presentation::{FrameAction, FrameSelector, PresentationState, RenderOverlays};
 
 use super::target::RenderTarget;
 use crate::capture::{CapturedFrame, FrameSource};
 use crate::graphics::{Compositor, Gpu};
+use crate::windowing::desktop::DesktopSampler;
 
 const ANIMATION_INTERVAL: Duration = Duration::from_millis(16);
 
@@ -32,6 +34,8 @@ struct Shared {
     stop: AtomicBool,
     resolver: Mutex<CropResolver>,
     rendered: Mutex<Option<RenderedSink>>,
+    /// Hidden apps for a monitor capture; `None` for windows, or when nothing is hidden.
+    hiding: Mutex<Option<Hiding>>,
 }
 
 impl Shared {
@@ -87,6 +91,7 @@ impl RenderLoop {
             stop: AtomicBool::new(false),
             resolver: Mutex::new(Arc::new(|_| None)),
             rendered: Mutex::new(None),
+            hiding: Mutex::new(None),
         });
         let mut selector = FrameSelector::new(PresentationState::Live);
         let mut crop = None;
@@ -96,7 +101,18 @@ impl RenderLoop {
             crop = Some(RectI::new(0, 0, size.width, size.height));
             selector.adopt_retained();
         }
-        let worker = Worker { gpu, compositor, target, overlays, shared: shared.clone(), selector, crop };
+        let worker = Worker {
+            gpu,
+            compositor,
+            target,
+            overlays,
+            shared: shared.clone(),
+            selector,
+            crop,
+            hiding: None,
+            sampler: None,
+            started: Instant::now(),
+        };
         let thread = std::thread::Builder::new().name("Ruya render".into()).spawn(move || worker.run()).expect("spawn render thread");
         Ok(Self { shared, source: Mutex::new(None), thread: Some(thread) })
     }
@@ -120,6 +136,12 @@ impl RenderLoop {
         })));
         *current = Some(source);
         drop(current);
+        self.request_redraw();
+    }
+
+    /// Grays hidden apps' windows in every new live frame from now on (`None`: stops). Any thread.
+    pub fn set_hiding(&self, hiding: Option<Hiding>) {
+        *self.shared.hiding.lock().unwrap() = hiding;
         self.request_redraw();
     }
 
@@ -175,6 +197,11 @@ struct Worker {
     shared: Arc<Shared>,
     selector: FrameSelector,
     crop: Option<RectI>,
+    /// The hiding in force and its zones across frames (reset when the hiding changes).
+    hiding: Option<(Hiding, HiddenZones)>,
+    /// Made on first use, on this thread.
+    sampler: Option<DesktopSampler>,
+    started: Instant,
 }
 
 impl Worker {
@@ -234,9 +261,12 @@ impl Worker {
         if action == FrameAction::Skip {
             return animating;
         }
-        let overlays = (self.overlays)();
+        let mut overlays = (self.overlays)();
         let size = self.target.size();
         let crop = self.crop.unwrap_or(RectI::new(0, 0, size.width, size.height));
+        if action == FrameAction::PresentLiveAndRetain {
+            self.hidden_zones(crop, &mut overlays);
+        }
         let drawn = self.target.back_buffer().and_then(|back| {
             let ctx = self.gpu.context();
             self.compositor.render(&ctx, &back, action, frame.map(|f| &f.texture), crop, &overlays)
@@ -249,5 +279,18 @@ impl Worker {
             sink(action);
         }
         overlays.keeps_animating()
+    }
+
+    /// Hidden apps' zones for a new live frame showing `crop` of the capture, sampled now: after
+    /// the frame arrived, so a window shown since is already listed.
+    fn hidden_zones(&mut self, crop: RectI, overlays: &mut RenderOverlays) {
+        let wanted = self.shared.hiding.lock().unwrap().clone();
+        if wanted.as_ref() != self.hiding.as_ref().map(|(h, _)| h) {
+            self.hiding = wanted.map(|h| (h, HiddenZones::new()));
+        }
+        let Some((hiding, zones)) = &mut self.hiding else { return };
+        let windows = self.sampler.get_or_insert_with(DesktopSampler::new).windows();
+        overlays.hidden = zones.update(&windows, &hiding.apps, crop.offset(hiding.origin), self.started.elapsed());
+        overlays.hidden_color = hiding.color;
     }
 }

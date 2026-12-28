@@ -48,7 +48,7 @@ pub fn frame_bounds(h: HWND) -> RectI {
     RectI::from_edges(r.left, r.top, r.right, r.bottom)
 }
 
-fn is_cloaked(h: HWND) -> bool {
+pub(crate) fn is_cloaked(h: HWND) -> bool {
     let mut cloaked = 0u32;
     let ok = unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4) };
     ok.is_ok() && cloaked != 0
@@ -77,7 +77,7 @@ pub fn exe_name(pid: u32) -> String {
     }
 }
 
-fn enum_windows(mut f: impl FnMut(HWND) -> bool) {
+pub(crate) fn enum_windows(mut f: impl FnMut(HWND) -> bool) {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         let f = unsafe { &mut *(l.0 as *mut &mut dyn FnMut(HWND) -> bool) };
         f(h).into()

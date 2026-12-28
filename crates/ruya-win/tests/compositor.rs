@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rstest::rstest;
-use ruya_core::effects::{RedactBox, ViewRect};
+use ruya_core::effects::{HiddenZone, RedactBox, ViewRect};
 use ruya_core::geometry::{RectI, SizeI, Vec2};
 use ruya_core::ink::{InkPen, InkStroke, InkTool};
 use ruya_core::presentation::{FrameAction, InkStyle, RenderOverlays, SpotlightFx};
@@ -297,4 +297,49 @@ fn copy_retained_from_takes_the_others_last_live_frame() {
         to.render(&ctx, &out2, FrameAction::PresentRetained, None, RectI::new(0, 0, 40, 30), &RenderOverlays::empty()).unwrap();
     }
     assert_eq!(t.px(&out2, 20, 15), RED);
+}
+
+fn hidden(rect: RectI) -> RenderOverlays {
+    RenderOverlays {
+        hidden: vec![HiddenZone { rect, label: "ms-teams".into() }],
+        hidden_color: [0.0, 1.0, 0.0, 1.0],
+        ..RenderOverlays::empty()
+    }
+}
+
+#[test]
+fn hidden_zone_is_burned_into_the_retained_frame() {
+    let t = T::new();
+    let src = t.tex(100, 100, |_, _| RED);
+    let out = t.tex(100, 100, |_, _| 0);
+    let crop = RectI::new(0, 0, 100, 100);
+    t.render(&out, FrameAction::PresentLiveAndRetain, Some(&src), crop, &hidden(RectI::new(10, 10, 30, 30)));
+    assert_eq!(t.px(&out, 20, 20), GREEN);
+    assert_eq!(t.px(&out, 60, 60), RED);
+    // Frozen: the retained frame shows the zone without being told again.
+    t.render(&out, FrameAction::PresentRetained, None, crop, &RenderOverlays::empty());
+    assert_eq!(t.px(&out, 20, 20), GREEN);
+    assert_eq!(t.px(&out, 60, 60), RED);
+}
+
+#[test]
+fn hidden_zone_ignored_outside_live_retain() {
+    let t = T::new();
+    let src = t.tex(100, 100, |_, _| RED);
+    let out = t.tex(100, 100, |_, _| 0);
+    let crop = RectI::new(0, 0, 100, 100);
+    t.render(&out, FrameAction::PresentLiveAndRetain, Some(&src), crop, &RenderOverlays::empty());
+    t.render(&out, FrameAction::PresentRetained, None, crop, &hidden(RectI::new(10, 10, 30, 30)));
+    assert_eq!(t.px(&out, 20, 20), RED);
+}
+
+#[test]
+fn hidden_zone_is_zoomed_with_the_content() {
+    let t = T::new();
+    let src = t.tex(100, 100, |_, _| RED);
+    let out = t.tex(100, 100, |_, _| 0);
+    let o = RenderOverlays { zoom: Some(ViewRect::new(0.0, 0.0, 50.0, 50.0)), ..hidden(RectI::new(0, 0, 20, 20)) };
+    t.render(&out, FrameAction::PresentLiveAndRetain, Some(&src), RectI::new(0, 0, 100, 100), &o);
+    assert_eq!(t.px(&out, 30, 30), GREEN); // 15,15 in content space
+    assert_eq!(t.px(&out, 60, 60), RED);
 }

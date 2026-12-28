@@ -144,6 +144,11 @@ unsafe fn radial(dc: &ID2D1DeviceContext, center: Vector2, rx: f32, ry: f32, c: 
     }
 }
 
+/// A hidden app's name, centred in its gray zone.
+pub(crate) fn draw_label(dc: &ID2D1DeviceContext, area: D2D_RECT_F, text: &str, em: f32) -> Result<()> {
+    MessageText::draw_in(dc, area, text, em, DWRITE_FONT_WEIGHT_SEMI_BOLD, 0.85)
+}
+
 /// Centred message text for the Covered backgrounds (C#: `MessageText`).
 struct MessageText;
 

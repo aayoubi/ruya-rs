@@ -1,6 +1,8 @@
 //! C#: `RenderLoopTests`, `PreviewTapTargetTests` (WARP, off-screen targets: no desktop needed).
 #![cfg(windows)]
 
+mod common;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -348,4 +350,31 @@ fn the_preview_shows_the_zoomed_view_the_audience_sees() {
     let zoomed = p.next_frame(|f| centre(f) == BLUE);
     p.src.emit(&frame, S64X36);
     zoomed.recv_timeout(TIMEOUT).expect("the zoomed view in the preview");
+}
+
+/// Hidden apps: a hidden app's window on the captured screen is grayed in the live frame, and the
+/// frozen picture keeps the gray. The test window stands in for the hidden app (this test's exe).
+#[test]
+#[ignore = "desktop"]
+fn render_loop_grays_a_hidden_apps_window_live_and_frozen() {
+    use ruya_core::effects::{HiddenApps, Hiding};
+    use ruya_core::geometry::PointI;
+    let t = T::new();
+    let _w = common::SolidColorTestWindow::new(BLUE, RectI::new(500, 500, 20, 20));
+    let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_lowercase();
+    let apps = HiddenApps { exes: vec![exe], notifications: false };
+    // The 32×32 frame shows the screen from (484, 484): the window sits in its middle.
+    t.lp.set_hiding(Some(Hiding { apps, origin: PointI::new(484, 484), color: [0.0, 1.0, 0.0, 1.0] }));
+    let red = t.solid(RED);
+    t.src.emit(&red, S32);
+    t.wait(FrameAction::PresentLiveAndRetain);
+    assert_eq!(t.pixel(), GREEN);
+    t.lp.set_state(PresentationState::Frozen);
+    t.wait(FrameAction::PresentRetained);
+    assert_eq!(t.pixel(), GREEN);
+    t.lp.set_state(PresentationState::Live);
+    t.lp.set_hiding(None);
+    t.src.emit(&red, S32);
+    t.wait(FrameAction::PresentLiveAndRetain);
+    assert_eq!(t.pixel(), RED);
 }
