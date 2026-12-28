@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::{PumpThread, SolidColorTestWindow, per_monitor_dpi};
 use ruya_core::geometry::{OutputPlacement, RectI, SizeI};
 use ruya_core::presentation::{FrameAction, RenderOverlays};
-use ruya_win::capture::{FrameSource, WgcFrameSource, item_for_monitor, item_for_window};
+use ruya_win::capture::{FrameSource, WgcFrameSource, includes_secondary_windows, item_for_monitor, item_for_window};
 use ruya_win::graphics::{Compositor, Gpu, SolidPlaceholder};
 use ruya_win::output::{OutputWindow, RenderTarget};
 use ruya_win::windowing::monitors;
@@ -41,6 +41,35 @@ fn captures_window_pixels() {
     let (px, size) = rx.recv_timeout(TIMEOUT).expect("a frame");
     assert_eq!(px, 0xFFFF00FF);
     assert_eq!(size, SizeI::new(320, 240));
+}
+
+/// A modal dialog is a separate window owned by the app's window: the audience sees it in a window
+/// share (Windows 11 24H2+, where captures include secondary windows).
+#[test]
+#[ignore = "desktop"]
+fn window_capture_includes_owned_dialog() {
+    let w = SolidColorTestWindow::new(0xFFFF00FF, RectI::new(200, 200, 320, 240));
+    let dialog = SolidColorTestWindow::owned(0xFF00FF00, RectI::new(300, 280, 120, 80), w.hwnd());
+    let gpu = gpu();
+    let src = WgcFrameSource::new(gpu.clone(), item_for_window(w.hwnd()).unwrap(), true).unwrap();
+    if !includes_secondary_windows() {
+        eprintln!("skipped: this Windows can't include secondary windows in a capture (needs 24H2)");
+        return;
+    }
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let g = gpu.clone();
+    src.set_frame_sink(Some(Arc::new(move |f| {
+        // The dialog's centre, in the window's coordinates.
+        if let Ok(px) = g.read_pixel(&f.texture, 160, 120)
+            && px == 0xFF00FF00
+        {
+            let _ = tx.lock().unwrap().send(());
+        }
+    })));
+    src.start().unwrap();
+    rx.recv_timeout(TIMEOUT).expect("a frame showing the dialog");
+    drop(dialog);
 }
 
 #[test]

@@ -65,6 +65,7 @@ impl WgcFrameSource {
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&gpu.winrt, FORMAT, BUFFERS, *pool_size.lock().unwrap())?;
         let session = pool.CreateCaptureSession(&item)?;
         session.SetIsCursorCaptureEnabled(capture_cursor)?;
+        include_secondary_windows(&session);
         let sinks = Arc::new(Sinks { frame: Mutex::new(None), closed: Mutex::new(None), disposed: AtomicBool::new(false) });
         let s = sinks.clone();
         let frame_token = pool.FrameArrived(&TypedEventHandler::new(move |pool: Ref<Direct3D11CaptureFramePool>, _| {
@@ -94,6 +95,33 @@ impl WgcFrameSource {
             tracing::debug!("borderless capture: {e}");
         }
     }
+}
+
+/// Whether Windows took [`GraphicsCaptureSession::SetIncludeSecondaryWindows`] on the last capture
+/// created (`false` before any).
+static SECONDARY_WINDOWS: AtomicBool = AtomicBool::new(false);
+
+/// A window capture also shows the window's dialogs, menus and popups (separate top-level
+/// windows), so the audience sees the shared app's modal dialogs. Windows 11 24H2 and later;
+/// before that the call fails and window captures show the window alone (logged once). Monitor
+/// captures show every window anyway.
+fn include_secondary_windows(session: &GraphicsCaptureSession) {
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    let ok = match session.SetIncludeSecondaryWindows(true) {
+        Ok(()) => true,
+        Err(e) => {
+            if !LOGGED.swap(true, Ordering::Relaxed) {
+                tracing::info!("capture without secondary windows (needs Windows 11 24H2): {e}");
+            }
+            false
+        }
+    };
+    SECONDARY_WINDOWS.store(ok, Ordering::Relaxed);
+}
+
+/// Whether window captures include the window's dialogs (see `include_secondary_windows`).
+pub fn includes_secondary_windows() -> bool {
+    SECONDARY_WINDOWS.load(Ordering::Relaxed)
 }
 
 /// Asks once whether captures may drop the yellow border. On a helper thread: waiting on the async

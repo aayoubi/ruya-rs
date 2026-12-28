@@ -49,6 +49,15 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
 impl SolidColorTestWindow {
     /// `argb`: 0xAARRGGBB fill colour.
     pub fn new(argb: u32, b: RectI) -> Self {
+        Self::create(argb, b, None)
+    }
+
+    /// Like [`Self::new`], owned by `owner` (as an app's dialog is).
+    pub fn owned(argb: u32, b: RectI, owner: HWND) -> Self {
+        Self::create(argb, b, Some(owner.0 as isize))
+    }
+
+    fn create(argb: u32, b: RectI, owner: Option<isize>) -> Self {
         per_monitor_dpi();
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::spawn(move || unsafe {
@@ -73,7 +82,7 @@ impl SolidColorTestWindow {
                 b.y,
                 b.width,
                 b.height,
-                None,
+                owner.map(|o| HWND(o as *mut _)),
                 None,
                 Some(hinstance.into()),
                 None,

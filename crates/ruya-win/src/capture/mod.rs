@@ -11,7 +11,7 @@ use ruya_core::geometry::SizeI;
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 
 pub use fake::FakeFrameSource;
-pub use wgc::{WgcFrameSource, item_for_monitor, item_for_window};
+pub use wgc::{WgcFrameSource, includes_secondary_windows, item_for_monitor, item_for_window};
 
 /// One captured frame. `texture` always covers `content_size` and may be larger (after a shrink);
 /// only the top-left `content_size` is valid. Dropping it hands the buffer back to the capture
