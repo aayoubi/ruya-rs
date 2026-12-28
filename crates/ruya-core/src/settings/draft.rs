@@ -123,6 +123,9 @@ pub struct SettingsDraft {
     pub teams_suggestion: bool,
     pub compact_panel: bool,
     pub scenes: Vec<Scene>,
+    /// Exe names, lower-case.
+    pub hidden_apps: Vec<String>,
+    pub hide_notifications: bool,
 }
 
 impl SettingsDraft {
@@ -148,6 +151,19 @@ impl SettingsDraft {
             teams_suggestion: !s.hide_teams_suggestion,
             compact_panel: s.compact_panel,
             scenes: s.scenes.clone(),
+            hidden_apps: s.hidden_apps.clone(),
+            hide_notifications: s.hide_windows_notifications,
+        }
+    }
+
+    /// Hides `exe` (once, lower-case).
+    pub fn add_hidden_app(&mut self, exe: &str) {
+        self.hidden_apps = AppSettings::normal_hidden_apps(self.hidden_apps.drain(..).chain([exe.to_string()]));
+    }
+
+    pub fn remove_hidden_app(&mut self, i: usize) {
+        if i < self.hidden_apps.len() {
+            self.hidden_apps.remove(i);
         }
     }
 
@@ -248,6 +264,8 @@ impl SettingsDraft {
             hide_share_reminder: !self.share_reminder,
             hide_teams_suggestion: !self.teams_suggestion,
             compact_panel: self.compact_panel,
+            hidden_apps: self.hidden_apps.clone(),
+            hide_windows_notifications: self.hide_notifications,
             scenes: self
                 .scenes
                 .iter()
@@ -284,6 +302,21 @@ mod tests {
         assert!(v.hotkey_errors.iter().all(|(_, e)| e.is_empty()), "{:?}", v.hotkey_errors);
         assert!(v.can_save);
         assert_eq!(SECTIONS.len(), 7);
+    }
+
+    #[test]
+    fn draft_adds_hidden_apps_once_lower_case() {
+        let mut d = SettingsDraft::new(&AppSettings::default());
+        d.add_hidden_app("Teams.EXE");
+        d.add_hidden_app("teams.exe");
+        d.add_hidden_app("olk.exe");
+        assert_eq!(d.hidden_apps, vec!["teams.exe".to_string(), "olk.exe".to_string()]);
+        d.remove_hidden_app(0);
+        d.hide_notifications = true;
+        let r = d.build();
+        assert_eq!(r.hidden_apps, vec!["olk.exe".to_string()]);
+        assert!(r.hide_windows_notifications);
+        assert!(SettingsDraft::new(&r).hide_notifications);
     }
 
     #[test]

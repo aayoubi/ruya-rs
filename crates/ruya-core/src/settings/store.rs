@@ -111,3 +111,24 @@ impl SettingsStore {
         fs::rename(&tmp, &self.path)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_apps_round_trip() {
+        let s = from_json(r#"{"hiddenApps":["MS-Teams.exe"," olk.exe ","ms-teams.exe",""],"hideWindowsNotifications":true}"#).unwrap();
+        assert_eq!(s.hidden_apps, vec!["ms-teams.exe".to_string(), "olk.exe".to_string()]);
+        assert!(s.hide_windows_notifications);
+        let again = from_json(&to_json(&s)).unwrap();
+        assert_eq!(again.hidden_apps, s.hidden_apps);
+        assert!(again.hide_windows_notifications);
+    }
+
+    #[test]
+    fn default_file_has_no_hidden_apps_keys() {
+        let text = to_json(&AppSettings::default());
+        assert!(!text.contains("hiddenApps") && !text.contains("hideWindowsNotifications"), "{text}");
+    }
+}

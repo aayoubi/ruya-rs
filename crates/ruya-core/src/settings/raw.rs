@@ -45,6 +45,9 @@ pub(super) struct RawSettings {
     panel_position: Option<PointI>,
     strip_top: Option<i32>,
     scenes: Option<Vec<Option<RawScene>>>,
+    hidden_apps: Option<Vec<Option<String>>>,
+    #[serde(default)]
+    hide_windows_notifications: bool,
 }
 
 #[derive(Deserialize)]
@@ -232,6 +235,8 @@ pub(super) fn normalize(raw: RawSettings) -> AppSettings {
         panel_position: raw.panel_position,
         strip_top: raw.strip_top,
         scenes,
+        hidden_apps: AppSettings::normal_hidden_apps(raw.hidden_apps.unwrap_or_default().into_iter().flatten()),
+        hide_windows_notifications: raw.hide_windows_notifications,
     }
 }
 

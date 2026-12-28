@@ -198,6 +198,13 @@ pub struct AppSettings {
     pub strip_top: Option<i32>,
     /// Saved targets, numbered by position.
     pub scenes: Vec<Scene>,
+    /// Apps shown as gray zones in screen and region shares, by exe name, lower-case (Rust only;
+    /// written only when set).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_apps: Vec<String>,
+    /// Windows notification pop-ups are hidden too (Rust only; written only when set).
+    #[serde(skip_serializing_if = "is_false")]
+    pub hide_windows_notifications: bool,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -211,6 +218,19 @@ fn is_zero(v: &i32) -> bool {
 impl AppSettings {
     pub const MIN_INK_WIDTH: f32 = 1.0;
     pub const MAX_INK_WIDTH: f32 = 20.0;
+
+    /// Exe names as the hidden-apps list keeps them: trimmed, lower-case, no empty ones, each once,
+    /// in their first order.
+    pub fn normal_hidden_apps(apps: impl IntoIterator<Item = String>) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for a in apps {
+            let a = a.trim().to_lowercase();
+            if !a.is_empty() && !out.contains(&a) {
+                out.push(a);
+            }
+        }
+        out
+    }
 }
 
 impl Default for AppSettings {
@@ -237,6 +257,8 @@ impl Default for AppSettings {
             panel_position: None,
             strip_top: None,
             scenes: Vec::new(),
+            hidden_apps: Vec::new(),
+            hide_windows_notifications: false,
         }
     }
 }
