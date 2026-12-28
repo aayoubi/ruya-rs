@@ -111,6 +111,7 @@ impl RenderLoop {
             crop,
             hiding: None,
             sampler: None,
+            regray: false,
             started: Instant::now(),
         };
         let thread = std::thread::Builder::new().name("Ruya render".into()).spawn(move || worker.run()).expect("spawn render thread");
@@ -201,6 +202,8 @@ struct Worker {
     hiding: Option<(Hiding, HiddenZones)>,
     /// Made on first use, on this thread.
     sampler: Option<DesktopSampler>,
+    /// The hiding changed since the retained frame was grayed: gray it as it is before it is shown.
+    regray: bool,
     started: Instant,
 }
 
@@ -264,8 +267,18 @@ impl Worker {
         let mut overlays = (self.overlays)();
         let size = self.target.size();
         let crop = self.crop.unwrap_or(RectI::new(0, 0, size.width, size.height));
+        self.sync_hiding();
         if action == FrameAction::PresentLiveAndRetain {
             self.hidden_zones(crop, &mut overlays);
+            self.regray = false;
+        } else if self.regray {
+            // No new frame (a still screen, Frozen, Covered): gray what the audience saw last.
+            let mut fresh = RenderOverlays::empty();
+            self.hidden_zones(crop, &mut fresh);
+            if !fresh.hidden.is_empty() {
+                self.compositor.gray_retained(&self.gpu.context(), &fresh.hidden, fresh.hidden_color);
+            }
+            self.regray = false;
         }
         let drawn = self.target.back_buffer().and_then(|back| {
             let ctx = self.gpu.context();
@@ -281,13 +294,18 @@ impl Worker {
         overlays.keeps_animating()
     }
 
+    /// Takes up a hiding set since the last render; a new one regrays the retained frame.
+    fn sync_hiding(&mut self) {
+        let wanted = self.shared.hiding.lock().unwrap().clone();
+        if wanted.as_ref() != self.hiding.as_ref().map(|(h, _)| h) {
+            self.regray = wanted.is_some();
+            self.hiding = wanted.map(|h| (h, HiddenZones::new()));
+        }
+    }
+
     /// Hidden apps' zones for a new live frame showing `crop` of the capture, sampled now: after
     /// the frame arrived, so a window shown since is already listed.
     fn hidden_zones(&mut self, crop: RectI, overlays: &mut RenderOverlays) {
-        let wanted = self.shared.hiding.lock().unwrap().clone();
-        if wanted.as_ref() != self.hiding.as_ref().map(|(h, _)| h) {
-            self.hiding = wanted.map(|h| (h, HiddenZones::new()));
-        }
         let Some((hiding, zones)) = &mut self.hiding else { return };
         let windows = self.sampler.get_or_insert_with(DesktopSampler::new).windows();
         overlays.hidden = zones.update(&windows, &hiding.apps, crop.offset(hiding.origin), self.started.elapsed());

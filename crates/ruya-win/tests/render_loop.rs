@@ -378,3 +378,30 @@ fn render_loop_grays_a_hidden_apps_window_live_and_frozen() {
     t.wait(FrameAction::PresentLiveAndRetain);
     assert_eq!(t.pixel(), RED);
 }
+
+/// Hidden apps: turning hiding on while the screen stays still (no new frame) grays what the
+/// audience sees at once, and so does turning it on while Frozen.
+#[rstest::rstest]
+#[case(PresentationState::Live)]
+#[case(PresentationState::Frozen)]
+#[ignore = "desktop"]
+fn render_loop_hiding_turned_on_grays_the_picture_without_a_new_frame(#[case] state: PresentationState) {
+    use ruya_core::effects::{HiddenApps, Hiding};
+    use ruya_core::geometry::PointI;
+    let t = T::new();
+    let _w = common::SolidColorTestWindow::new(BLUE, RectI::new(500, 500, 20, 20));
+    let red = t.solid(RED);
+    t.src.emit(&red, S32);
+    t.wait(FrameAction::PresentLiveAndRetain);
+    assert_eq!(t.pixel(), RED);
+    if state == PresentationState::Frozen {
+        t.lp.set_state(state);
+        t.wait(FrameAction::PresentRetained);
+    }
+    let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_lowercase();
+    let apps = HiddenApps { exes: vec![exe], notifications: false };
+    t.drain();
+    t.lp.set_hiding(Some(Hiding { apps, origin: PointI::new(484, 484), color: [0.0, 1.0, 0.0, 1.0] }));
+    t.wait(FrameAction::PresentRetained);
+    assert_eq!(t.pixel(), GREEN);
+}

@@ -85,3 +85,15 @@ fn moving_the_region_to_another_monitor_moves_the_origin() {
     s.update_tile_screen_rect(0, RectI::new(2000, 100, 800, 600));
     assert_eq!(hiding(&b).expect("hiding on").origin, PointI::new(1920, 0));
 }
+
+#[test]
+fn hiding_is_set_before_the_capture_starts() {
+    let (b, mut s) = desk(hiding_teams());
+    let w = b.add_window(RectI::new(300, 300, 320, 240), "Deck");
+    s.start(CaptureTarget::window(w, CropInsets::NONE)).unwrap();
+    s.switch_target(CaptureTarget::region(RectI::new(100, 100, 800, 600), PRIMARY)).unwrap();
+    assert!(b.pipeline().lock().unwrap().hiding_at_attach.is_some(), "the first monitor frame must already be grayed");
+    s.update_tile_screen_rect(0, RectI::new(2000, 100, 800, 600));
+    let at_attach = b.pipeline().lock().unwrap().hiding_at_attach.clone();
+    assert_eq!(at_attach.map(|h| h.origin), Some(PointI::new(1920, 0)), "the new monitor's first frame uses its origin");
+}

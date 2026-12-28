@@ -44,6 +44,8 @@ pub struct PipelineRecord {
     pub placeholder: Option<PlaceholderSettings>,
     /// The hiding in force (hidden apps).
     pub hiding: Option<Hiding>,
+    /// The hiding in force when the last source was attached (its first frames get it).
+    pub hiding_at_attach: Option<Hiding>,
     pub dropped: bool,
     overlays: Option<OverlaySource>,
 }
@@ -348,6 +350,7 @@ impl Pipeline for FakePipeline {
         let mut r = lock(&self.record);
         r.source = Some(source);
         r.crop = Some(crop);
+        r.hiding_at_attach = r.hiding.clone();
         Ok(())
     }
 

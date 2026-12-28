@@ -600,6 +600,8 @@ impl<B: Backend> Session<B> {
     fn retarget(&mut self, tile: &mut Tile<B>, target: &CaptureTarget) -> Result<(), String> {
         let old_watch = tile.watch.take();
         let old_watch_gen = tile.watch_gen;
+        // Before the capture starts: its first frame is already grayed (and may be retained).
+        tile.pipeline.set_hiding(hiding_for(&self.settings, target));
         let attached = match target {
             CaptureTarget::Region(r) => {
                 let (tag, closed) = self.sink();
@@ -618,10 +620,10 @@ impl<B: Backend> Session<B> {
         match attached {
             Ok(tag) => {
                 tile.source_gen = tag;
-                tile.pipeline.set_hiding(hiding_for(&self.settings, target));
                 drop(old_watch);
             }
             Err(e) => {
+                tile.pipeline.set_hiding(hiding_for(&self.settings, &tile.target)); // the previous source keeps running
                 tile.watch = old_watch;
                 tile.watch_gen = old_watch_gen;
                 return Err(e);
@@ -1127,14 +1129,21 @@ impl<B: Backend> Session<B> {
                 let next = RegionTarget { region, monitor: Monitor::for_rect(&monitors, region) };
                 let moved = if next.monitor.handle != t.monitor.handle {
                     let (tag, closed) = self.sink();
-                    tile.pipeline.attach(CaptureSource::Monitor(next.monitor), region_crop(&next), closed).map(|()| tile.source_gen = tag)
+                    tile.pipeline.set_hiding(hiding_for(&self.settings, &CaptureTarget::Region(next)));
+                    let moved = tile
+                        .pipeline
+                        .attach(CaptureSource::Monitor(next.monitor), region_crop(&next), closed)
+                        .map(|()| tile.source_gen = tag);
+                    if moved.is_err() {
+                        tile.pipeline.set_hiding(hiding_for(&self.settings, &tile.target));
+                    }
+                    moved
                 } else {
                     tile.pipeline.set_crop(region_crop(&next));
                     Ok(())
                 };
                 if moved.is_ok() {
                     tile.target = CaptureTarget::Region(next);
-                    tile.pipeline.set_hiding(hiding_for(&self.settings, &tile.target));
                     tile.shared.set_rect(Some(region));
                     self.emit(SessionEvent::TargetScreenRectChanged(region));
                 }

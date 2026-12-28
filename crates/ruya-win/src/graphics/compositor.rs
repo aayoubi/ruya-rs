@@ -84,6 +84,18 @@ impl Compositor {
         Ok(Some(*size))
     }
 
+    /// Grays zones into the retained frame as it is (hidden apps changed with no new frame to
+    /// gray). On failure the retained frame is dropped: it must not be shown ungrayed. Any thread
+    /// holding `ctx`.
+    pub fn gray_retained(&self, ctx: &Contexts, zones: &[HiddenZone], fill: [f32; 4]) {
+        let mut st = self.state();
+        let Some((retained, _)) = st.retained.clone() else { return };
+        if let Err(e) = gray_zones(&ctx.d2d, &retained, zones, fill) {
+            tracing::warn!("hidden apps not grayed: {e}; the last frame is dropped");
+            st.retained = None;
+        }
+    }
+
     /// Renders into `target` (a render-target texture). `ctx` is the locked device contexts.
     pub fn render(
         &self,
@@ -118,8 +130,13 @@ impl Compositor {
                         back: 1,
                     };
                     unsafe { ctx.CopySubresourceRegion(&retained, 0, 0, 0, 0, live, 0, Some(&b)) };
-                    if !overlays.hidden.is_empty() {
-                        gray_zones(&ctx.d2d, &retained, &overlays.hidden, overlays.hidden_color)?;
+                    if !overlays.hidden.is_empty()
+                        && let Err(e) = gray_zones(&ctx.d2d, &retained, &overlays.hidden, overlays.hidden_color)
+                    {
+                        // Never keep (or show) a frame whose hidden apps weren't grayed.
+                        tracing::warn!("hidden apps not grayed: {e}; the frame is dropped");
+                        st.retained = None;
+                        placeholder = true;
                     }
                 }
             }
@@ -180,7 +197,9 @@ fn gray_zones(dc: &ID2D1DeviceContext, retained: &ID3D11Texture2D, zones: &[Hidd
             unsafe { dc.FillRectangle(&r, &brush) };
             if z.rect.width >= LABEL_MIN.width && z.rect.height >= LABEL_MIN.height {
                 let em = (z.rect.height as f32 * 0.12).clamp(12.0, 28.0);
-                super::placeholders::draw_label(dc, r, &z.label, em)?;
+                if let Err(e) = super::placeholders::draw_label(dc, r, &z.label, em) {
+                    tracing::debug!("hidden app label: {e}"); // the gray is what matters
+                }
             }
         }
         Ok(())
