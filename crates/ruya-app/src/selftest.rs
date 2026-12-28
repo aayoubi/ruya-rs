@@ -492,6 +492,18 @@ fn run(demo: bool, input: bool, ui: Ui) {
         pause(&format!("settings {name}"));
     }
     check(unsafe { IsWindow(Some(settings_hwnd)).as_bool() }, "every section renders");
+    // Hidden apps: each listed app has a named button that stops hiding it (a draft only: not saved).
+    let last = ruya_core::settings::draft::SECTIONS.len() - 1;
+    ui.run(move |cx| {
+        crate::settings::with_view(cx, |v, cx| {
+            v.edit(|d| d.add_hidden_app("ruya-selftest-hidden.exe"), cx);
+            v.section = last;
+            cx.notify();
+        })
+    });
+    let stop_hiding = || ruya_win::windowing::uia::button_names(settings_hwnd).is_ok_and(|n| n.iter().any(|n| n == "Stop hiding"));
+    check(wait(stop_hiding, 2000), "Hidden apps: the listed app has a “Stop hiding” button");
+    ui.run(|cx| crate::settings::with_view(cx, |v, cx| v.edit(|d| d.remove_hidden_app(0), cx)));
     // A problem disables Save; fixing it enables it again.
     ui.run(|cx| crate::settings::with_view(cx, |v, cx| v.edit(|d| d.set_hotkey("zoom", "Shift+Z"), cx)));
     check(

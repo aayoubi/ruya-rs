@@ -7,7 +7,8 @@ use crate::scenes::Scene;
 use crate::settings::{AppSettings, FrameColors, HotkeySettings, PlaceholderKind, PlaceholderSettings, SpotlightSettings, ZoomSettings};
 
 /// The sidebar sections, in order.
-pub const SECTIONS: [&str; 7] = ["General", "Shortcuts", "Drawing", "Spotlight & zoom", "Covered", "Frame colours", "Scenes"];
+pub const SECTIONS: [&str; 8] =
+    ["General", "Shortcuts", "Drawing", "Spotlight & zoom", "Covered", "Frame colours", "Scenes", "Hidden apps"];
 
 /// The hotkey rows: id, label, hint.
 pub const HOTKEY_ROWS: [(&str, &str, &str); 10] = [
@@ -290,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_valid_and_there_are_seven_sections() {
+    fn defaults_are_valid_and_there_are_eight_sections() {
         let s = AppSettings {
             scenes: vec![
                 Scene::for_region("Slides", RectI::new(0, 0, 1280, 720)),
@@ -301,7 +302,7 @@ mod tests {
         let v = SettingsDraft::new(&s).validate(|_| false, free, there);
         assert!(v.hotkey_errors.iter().all(|(_, e)| e.is_empty()), "{:?}", v.hotkey_errors);
         assert!(v.can_save);
-        assert_eq!(SECTIONS.len(), 7);
+        assert_eq!(SECTIONS.len(), 8);
     }
 
     #[test]

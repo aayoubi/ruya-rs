@@ -16,7 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ruya_core::ink::InkPalette;
 use ruya_core::input::owned_hotkeys;
-use ruya_core::scenes::SceneKind;
+use ruya_core::scenes::{SceneKind, app_name};
 use ruya_core::settings::PlaceholderKind;
 use ruya_core::settings::draft::{
     COVER_KINDS, DIM_RANGE, HOTKEY_ROWS, RADIUS_RANGE, SECTIONS, SettingsDraft, Validation, ZOOM_RANGE, chord_from_key,
@@ -134,6 +134,8 @@ pub struct SettingsView {
     path: Entity<InputState>,
     colours: Vec<(Colour, Entity<InputState>)>,
     scene_names: Vec<Entity<InputState>>,
+    /// Apps with a window open when Settings opened (the Hidden apps page offers them).
+    running_apps: Vec<(String, ruya_core::window::WindowId)>,
     ink_width: Entity<SliderState>,
     radius: Entity<SliderState>,
     dim: Entity<SliderState>,
@@ -233,6 +235,7 @@ impl SettingsView {
             path,
             colours,
             scene_names: Vec::new(),
+            running_apps: running_apps(),
             ink_width,
             radius,
             dim,
@@ -754,6 +757,100 @@ impl SettingsView {
     }
 }
 
+impl SettingsView {
+    fn hidden_apps(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let window_of = |exe: &str| self.running_apps.iter().find(|(e, _)| e == exe).map(|(_, w)| *w);
+        let app_row = |t: &Theme, exe: &str, button: Button, cx: &mut Context<Self>| {
+            h_flex()
+                .gap_2()
+                .mb(px(8.))
+                .child(div().w(px(20.)).mr(px(10.)).flex_none().text_color(t.muted_foreground).child(crate::app_icons::element(
+                    window_of(exe),
+                    icons::WINDOW,
+                    16.0,
+                    cx,
+                )))
+                .child(div().w(px(180.)).truncate().child(app_name(exe).to_string()))
+                .child(muted(t, exe.to_string()).flex_1().min_w_0().truncate())
+                .child(button)
+                .into_any_element()
+        };
+        let hidden: Vec<AnyElement> = if self.draft.hidden_apps.is_empty() {
+            vec![muted(t, "No hidden apps yet.").mb(px(8.)).into_any_element()]
+        } else {
+            self.draft
+                .hidden_apps
+                .iter()
+                .enumerate()
+                .map(|(i, exe)| {
+                    let stop =
+                        Button::new(("remove-hidden", i)).small().label("Stop hiding").on_click(cx.listener(move |this, _, _, cx| {
+                            this.draft.remove_hidden_app(i);
+                            cx.notify();
+                        }));
+                    app_row(t, exe, stop, cx)
+                })
+                .collect()
+        };
+        let running: Vec<AnyElement> = {
+            let rows: Vec<AnyElement> = self
+                .running_apps
+                .iter()
+                .filter(|(exe, _)| !self.draft.hidden_apps.contains(exe))
+                .enumerate()
+                .map(|(i, (exe, _))| {
+                    let add = exe.clone();
+                    let hide = Button::new(("hide-app", i)).small().label("Hide").on_click(cx.listener(move |this, _, _, cx| {
+                        this.draft.add_hidden_app(&add);
+                        cx.notify();
+                    }));
+                    app_row(t, exe, hide, cx)
+                })
+                .collect();
+            if rows.is_empty() { vec![muted(t, "No other apps have a window open.").mb(px(8.)).into_any_element()] } else { rows }
+        };
+        let notifications =
+            Switch::new("hide-notifications").checked(self.draft.hide_notifications).on_click(cx.listener(|this, on: &bool, _, cx| {
+                this.draft.hide_notifications = *on;
+                cx.notify();
+            }));
+        page(
+            t,
+            "Hidden apps",
+            "Shown as a gray area in screen and region shares, so chats and emails never pop up in front of the audience.",
+            vec![
+                card(t, hidden),
+                header("Running apps"),
+                card(t, running),
+                card(
+                    t,
+                    vec![toggle_row(
+                        t,
+                        icons::BELL,
+                        "Hide Windows notifications",
+                        "Notification pop-ups drawn by Windows (new Outlook, Teams with Windows notifications), and the notification centre",
+                        notifications,
+                    )],
+                ),
+                note(t, "A window you share on its own, or in tiles, is never grayed."),
+            ],
+        )
+    }
+}
+
+/// Apps with a window open, by exe name (lower-case) with one of their windows (for the icon),
+/// sorted by name. Ruya's own exe is left out, whichever Ruya runs it (this one, or the C# app).
+fn running_apps() -> Vec<(String, ruya_core::window::WindowId)> {
+    let mut apps: Vec<(String, ruya_core::window::WindowId)> = ruya_win::windowing::enumerator::candidates(true, false)
+        .into_iter()
+        .map(|c| (c.exe.to_lowercase(), c.hwnd))
+        .filter(|(e, _)| !e.is_empty() && e != "ruya.exe")
+        .collect();
+    apps.sort_by_key(|(e, _)| app_name(e).to_lowercase());
+    apps.dedup_by(|a, b| a.0 == b.0);
+    apps
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
@@ -814,7 +911,8 @@ impl Render for SettingsView {
             3 => self.effects(&t),
             4 => self.covered(&t, cx),
             5 => self.frame(&t),
-            _ => self.scenes(&t, cx),
+            6 => self.scenes(&t, cx),
+            _ => self.hidden_apps(&t, cx),
         };
         let footer = h_flex()
             .justify_end()
@@ -939,7 +1037,7 @@ fn row_icon(t: &Theme, icon: &'static str) -> Div {
 
 /// The sidebar's icon for each page of [`SECTIONS`].
 fn section_icon(i: usize) -> &'static str {
-    [icons::SETTINGS, icons::KEYBOARD, icons::DRAW, icons::SPOTLIGHT, icons::COVERED, icons::PALETTE, icons::SCENES]
+    [icons::SETTINGS, icons::KEYBOARD, icons::DRAW, icons::SPOTLIGHT, icons::COVERED, icons::PALETTE, icons::SCENES, icons::HIDE]
         .get(i)
         .copied()
         .unwrap_or(icons::SETTINGS)

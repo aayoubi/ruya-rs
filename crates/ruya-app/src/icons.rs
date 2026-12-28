@@ -21,6 +21,8 @@ pub const KEYBOARD: &str = "\u{E765}";
 pub const PALETTE: &str = "\u{E790}";
 pub const SCENES: &str = "\u{E8F1}";
 pub const BELL: &str = "\u{EA8F}";
+/// Hide (an eye struck through): hidden apps.
+pub const HIDE: &str = "\u{ED1A}";
 pub const PEOPLE: &str = "\u{E716}";
 pub const PREVIEW: &str = "\u{E8A9}";
 pub const PHOTO: &str = "\u{E91B}";
