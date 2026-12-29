@@ -12,6 +12,8 @@ This is the Rust + [gpui-kit](https://crates.io/crates/gpui-kit) rewrite of the 
 
 ## Get started
 
+Website: **[ruya.aayo.dev](https://ruya.aayo.dev)**.
+
 **[Download the latest release](https://github.com/aayoubi/ruya-rs/releases/latest)**: `Ruya-VERSION-win-x64.zip`, or `win-arm64` for ARM. Unzip it anywhere and run `Ruya.exe`; it lives in the tray. Requires **Windows 11**, x64 or ARM64. Nothing to install, no admin rights.
 
 The exe is not code-signed yet. SmartScreen may say "Windows protected your PC": click *More info → Run anyway*, or right-click the zip → *Properties* → *Unblock* before extracting.
@@ -176,6 +178,7 @@ Ruya is built from **WSL** and cross-compiled for Windows with [cargo-xwin](http
 | `shaders/` | GPUI's D3D11 shaders, precompiled (see below). |
 | `tools/` | GPUI shader compiler, settings fixture generator (C#), Windows test runner. |
 | `docs/` | Analysis, feature inventory, port plan, spike results, QA checklist. |
+| `site/` | The website, [ruya.aayo.dev](https://ruya.aayo.dev): static HTML and CSS, no build step. |
 
 ```
 make build            # debug build (ARCH=arm64 for ARM64)
@@ -188,7 +191,11 @@ make ui-renders       # a PNG of every window and popup in light and dark, in di
 make share REGION=100,100,1280,720   # mirror a region headless; type live / freeze / cover / quit
 make parity           # every ported C# test has a Rust test of the same name (needs a ruya-csharp clone; CSHARP=../guckloch by default)
 make dist             # release zips for x64 and ARM64: dist/Ruya-VERSION-win-{x64,arm64}.zip
+make site-serve       # preview the website on http://localhost:8080
+make site-deploy      # publish the website to ruya.aayo.dev
 ```
+
+**The website** is `site/`, served by the assets-only Cloudflare Worker `ruya` on [ruya.aayo.dev](https://ruya.aayo.dev) (and `ruya.apps-ecf.workers.dev`). Its config, custom domain included, is `cloudflare.config.ts`. `make site` copies `docs/images` into `site/img` (not committed), so the README and the site share one set of pictures; `make site-deploy` then runs `cf deploy site` with an authenticated [`cf` CLI](https://developers.cloudflare.com/cf/). Deploys are manual: pushing doesn't publish the site. `site/404.html` is served for any unknown path, so its links are root-absolute.
 
 **Why `shaders/` is checked in:** GPUI compiles its Direct3D shaders with Windows' `fxc.exe` at build time. Cross-built from Linux, it can't: debug builds get empty shaders (no window can open) and release builds refuse to build. So `tools/gpui-shaders` compiles them once on Windows, and `.cargo/config.toml` points GPUI at the result. Run `make shaders` after upgrading GPUI.
 

@@ -3,3 +3,7 @@
 /tools/settings-fixtures/bin
 /tools/settings-fixtures/obj
 /dist
+
+# Website: images are copied from docs/images by `make site`; cf deploy output.
+/site/img
+/.cloudflare

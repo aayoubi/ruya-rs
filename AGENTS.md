@@ -50,3 +50,12 @@ make help
 - **The release exe needs nothing installed**: the C runtime is linked statically (`.cargo/config.toml`). The icon and version resource come from `crates/ruya-app/build.rs` (`llvm-rc`); GPUI embeds the application manifest (Windows 10/11, per-monitor DPI v2).
 - **Every control in the panel has an accessible name**: build them from `look.rs` (which sets the role, name and toggled state); the self-test reads them through UI Automation.
 - **No network.** Nothing in Ruya opens a connection (I5). GPUI's HTTP client is its `NullHttpClient`; don't add one.
+
+## Website
+
+`site/` is the public website, [ruya.aayo.dev](https://ruya.aayo.dev): static HTML and CSS served by the assets-only Cloudflare Worker `ruya` (`cloudflare.config.ts`, which also declares the custom domain). No JavaScript and no build step.
+
+- Preview with `make site-serve`; publish with `make site-deploy` (an authenticated `cf` CLI; find commands with `cf cli search`, never wrangler). Pushing does not deploy.
+- Pictures come from `docs/images`, copied into `site/img` by `make site`; `site/img` is not committed. Change the pictures in `docs/images`.
+- Keep the site's text in step with the README: features, shortcuts and requirements. Facts come from the README and the app, never from guesses.
+- The C# repository is private: don't link to it from the site.

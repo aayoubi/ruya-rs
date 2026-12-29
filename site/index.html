@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ruya — Share only what matters</title>
+  <meta name="description" content="Ruya for Windows 11 mirrors one app, a few apps or a rectangle into one window for Teams, Google Meet or Zoom. Freeze it, cover it, draw on it or redact it. Free and open source.">
+  <meta name="theme-color" content="#FBF7F0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#18161C" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Ruya — Share only what matters">
+  <meta property="og:description" content="Share one app, a few apps or a rectangle in Teams, Meet or Zoom. Freeze, cover, draw or redact. Windows 11, free and open source.">
+  <meta property="og:url" content="https://ruya.aayo.dev/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="/" aria-label="Ruya, home"><span class="dot" aria-hidden="true"></span>RUYA</a>
+      <nav aria-label="Sections">
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="btn btn-small" href="https://github.com/aayoubi/ruya-rs/releases/latest">Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Screen sharing for Teams, Meet and Zoom</p>
+          <h1>Share only what&nbsp;matters.</h1>
+          <p class="lede">Ruya mirrors one app, a few apps or a rectangle into a single window. Your meeting app shares that window, so a notification, a chat or a browser tab outside it never reaches the audience.</p>
+          <div class="cta">
+            <a class="btn" href="https://github.com/aayoubi/ruya-rs/releases/latest">Download for Windows</a>
+            <a class="btn btn-ghost" href="https://github.com/aayoubi/ruya-rs">View on GitHub</a>
+          </div>
+          <p class="meta">Windows 11, x64 or ARM64 · No install, no admin rights · Free and open source</p>
+        </div>
+
+        <figure class="stage" aria-label="Ruya frames one app on a busy desktop. The audience sees only that app: live, then frozen, then covered with “One moment…”.">
+          <div class="desk" aria-hidden="true">
+            <div class="win win-mail"><i></i><b></b><b></b><b class="short"></b><span class="toast">New message</span></div>
+            <div class="win win-chat"><i></i><b class="short"></b><b></b><b class="short"></b></div>
+            <div class="win win-app">
+              <i></i>
+              <div class="chart"><span style="--h:40%"></span><span style="--h:65%"></span><span style="--h:52%"></span><span style="--h:85%"></span><span style="--h:70%"></span></div>
+              <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+            </div>
+          </div>
+          <div class="audience" aria-hidden="true">
+            <p class="aud-label">What they see</p>
+            <div class="aud-screen">
+              <div class="aud-live"><div class="chart"><span style="--h:40%"></span><span style="--h:65%"></span><span style="--h:52%"></span><span style="--h:85%"></span><span style="--h:70%"></span></div><span class="cursor"></span></div>
+              <div class="aud-cover"><span>One moment…</span></div>
+            </div>
+            <div class="badge"><span class="b-dot"></span><span class="labels"><span class="s s1">LIVE</span><span class="s s2">FROZEN</span><span class="s s3">COVERED</span></span></div>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="how" class="band">
+      <div class="wrap">
+        <h2>Three steps, one share</h2>
+        <ol class="steps">
+          <li>
+            <span class="num">1</span>
+            <h3>Mirror</h3>
+            <p>Start <code>Ruya.exe</code> and choose <strong>Mirror region</strong> to drag a box, <strong>Mirror window</strong> to click an app, or <strong>Mirror screen</strong>.</p>
+          </li>
+          <li>
+            <span class="num">2</span>
+            <h3>Share it once</h3>
+            <p>In your meeting app, share the window <strong>🟢&nbsp;Ruya Sharing Window</strong>.</p>
+            <ul class="apps">
+              <li><b>Teams</b> Share → Window</li>
+              <li><b>Meet</b> Present now → A window</li>
+              <li><b>Zoom</b> Share Screen</li>
+            </ul>
+          </li>
+          <li>
+            <span class="num">3</span>
+            <h3>Present</h3>
+            <p>Freeze, cover or draw as you talk. Switch what Ruya mirrors any time: the meeting keeps sharing the same window, and nobody asks “can you see my screen?”.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <h2>You pick what they see</h2>
+      <p class="intro">The frame around what you mirror tells you the state. The audience never sees the frame.</p>
+      <div class="states">
+        <article class="state live">
+          <h3>Live</h3>
+          <p>What you mirror, in real time, with a cursor highlight and click ripples.</p>
+          <p class="frame-note">Red frame</p>
+        </article>
+        <article class="state frozen">
+          <h3>Frozen <kbd>Win+Alt+S</kbd></h3>
+          <p>The last live picture stays up while you log in or tidy up underneath.</p>
+          <p class="frame-note">Blue frame</p>
+        </article>
+        <article class="state covered">
+          <h3>Covered <kbd>Win+Alt+C</kbd></h3>
+          <p>A calm animation with “One moment…”, a gradient, the blurred last picture, an image or a looping video.</p>
+          <p class="frame-note">Grey frame</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="features" class="wrap section">
+      <h2>Mirror exactly the part you mean</h2>
+      <div class="grid4">
+        <article><h3>An app</h3><p>Click it, or pick it from the list. The share follows the window, and nothing dragged on top of it leaks. Trim the frame to hide a URL bar.</p></article>
+        <article><h3>Several apps</h3><p>Tick the apps you’ll present and switch with one click, or tile 2–4 side by side, or exactly as they are arranged on your desktop.</p></article>
+        <article><h3>A region</h3><p>Drag a rectangle anywhere. Menus and popups inside it show, across apps.</p></article>
+        <article><h3>A screen</h3><p>A whole monitor, still with freeze, cover and drawing.</p></article>
+      </div>
+    </section>
+
+    <section class="wrap section feature">
+      <div class="feature-text">
+        <h2>Follow me</h2>
+        <p>Turn on <strong>Follow me</strong> and click, Alt+Tab or use the taskbar to move into a ticked app: the audience follows. Mail, chat and the meeting app itself are ignored. No new share, no “wait, which window?”.</p>
+      </div>
+      <img src="/img/follow-me.svg" width="1200" height="560" alt="Follow me: the Teams share follows the presenter into the windows they ticked" loading="lazy">
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>Draw, spotlight, zoom, redact</h2>
+        <p class="intro">Your keyboard stays in the app you’re presenting. Only the audience sees the effects.</p>
+        <div class="tools">
+          <figure>
+            <img src="/img/draw.svg" width="900" height="500" alt="Drawing on the shared app: freehand, a straight line and a rectangle" loading="lazy">
+            <figcaption><h3>Draw <kbd>Ctrl+2</kbd></h3><p>Freehand; hold Shift for a line, Ctrl for a rectangle, Alt for a circle. <kbd>Win+Alt+E</kbd> clears the ink.</p></figcaption>
+          </figure>
+          <figure>
+            <img src="/img/spotlight-zoom.svg" width="900" height="545" alt="Spotlight and zoom, as the audience sees them" loading="lazy">
+            <figcaption><h3>Spotlight <kbd>Ctrl+3</kbd> · Zoom <kbd>Ctrl+1</kbd></h3><p>Dim everything but your pointer, or magnify around it.</p></figcaption>
+          </figure>
+          <figure>
+            <img src="/img/redact.svg" width="1050" height="460" alt="Redaction: boxes you drag are blurred for the audience" loading="lazy">
+            <figcaption><h3>Redact <kbd>Ctrl+5</kbd></h3><p>Drag over a password, an email or a customer name. It is blurred from the very first frame, Live and Frozen.</p></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <h2>A panel that stays out of the way</h2>
+      <p class="intro">It floats on top, never takes the focus from the app you present, and is invisible to the audience. Light and dark follow your Windows theme.</p>
+      <div class="shots">
+        <figure><img src="/img/screens/panel-tour-light.png" width="260" height="396" alt="The idle panel showing the welcome tour" loading="lazy"><figcaption>First run</figcaption></figure>
+        <figure><img src="/img/screens/panel-tip-dark.png" width="340" height="703" alt="The panel reminding you to share Ruya's window" loading="lazy"><figcaption>After mirroring starts</figcaption></figure>
+        <figure><img src="/img/screens/panel-scenes-dark.png" width="340" height="578" alt="The panel while sharing, with the preview, quick switch, states, tools and scenes" loading="lazy"><figcaption>While sharing</figcaption></figure>
+        <figure><img src="/img/screens/panel-compact-light.png" width="340" height="354" alt="The compact panel" loading="lazy"><figcaption>Compact</figcaption></figure>
+      </div>
+      <ul class="more">
+        <li><b>Scenes</b> Save a region or window with a thumbnail; jump to it with <kbd>Alt+Shift+1…9</kbd>.</li>
+        <li><b>Audience preview</b> A live picture of exactly what the meeting app gets.</li>
+        <li><b>Fit and snap</b> Edges snap to windows and screens; <kbd>Ctrl+4</kbd> fits a region to the window under it.</li>
+        <li><b>Follow app</b> Turn a region into a window share with the same crop.</li>
+        <li><b>Timer</b> The badge counts the time since mirroring started: “LIVE · 12:04”.</li>
+        <li><b>Accessible</b> Screen readers name every panel button.</li>
+      </ul>
+    </section>
+
+    <section id="privacy" class="dark-band">
+      <div class="wrap">
+        <h2>Private by design</h2>
+        <div class="grid4">
+          <article><h3>Stays local</h3><p>No network connections and no telemetry. Nothing in Ruya opens a connection.</p></article>
+          <article><h3>Invisible UI</h3><p>The frame, the panel, its popups and the outlines never reach the audience.</p></article>
+          <article><h3>Blur first</h3><p>Redaction is applied before any frame reaches the meeting app.</p></article>
+          <article><h3>No install</h3><p>Unzip and run. No admin rights and no runtime to install.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <h2>Shortcuts</h2>
+      <p class="intro">Every one of them can be changed in Settings.</p>
+      <table class="keys">
+        <tbody>
+          <tr><td><kbd>Win+Alt+S</kbd></td><td>Freeze / unfreeze</td></tr>
+          <tr><td><kbd>Win+Alt+C</kbd></td><td>Cover / uncover</td></tr>
+          <tr><td><kbd>Win+Alt+E</kbd></td><td>Clear ink</td></tr>
+          <tr><td><kbd>Win+Alt+Q</kbd></td><td>Show or hide the panel</td></tr>
+          <tr><td><kbd>Win+Alt+A</kbd></td><td>Tile the app in front with what you mirror (up to 4)</td></tr>
+          <tr><td><kbd>Ctrl+1</kbd> · <kbd>2</kbd> · <kbd>3</kbd></td><td>Zoom · draw · spotlight</td></tr>
+          <tr><td><kbd>Ctrl+4</kbd></td><td>Fit the region to the window under it</td></tr>
+          <tr><td><kbd>Ctrl+5</kbd></td><td>Redact</td></tr>
+          <tr><td><kbd>Alt+Shift+1…9</kbd></td><td>Scene 1…9</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="faq" class="wrap section faq">
+      <h2>Questions</h2>
+      <details>
+        <summary>Windows says “Windows protected your PC”.</summary>
+        <p>The exe isn’t code-signed yet. Click <em>More info → Run anyway</em>, or right-click the zip → <em>Properties</em> → <em>Unblock</em> before extracting.</p>
+      </details>
+      <details>
+        <summary>Can I minimize the Ruya Sharing Window?</summary>
+        <p>No: meeting apps can’t capture minimized windows. It parks itself just off-screen instead, where it is still captured live. <strong>Show output</strong> on the panel brings it back.</p>
+      </details>
+      <details>
+        <summary>An app’s menus don’t show up.</summary>
+        <p>When you mirror an app, its menus and popups are separate windows and stay out. Mirror a region if you need them.</p>
+      </details>
+      <details>
+        <summary>A video shows up black.</summary>
+        <p>DRM-protected video, such as streaming services in Edge, can’t be captured by any screen-sharing tool.</p>
+      </details>
+      <details>
+        <summary>Is a frozen picture private?</summary>
+        <p>No: the audience still sees the frozen picture. If it is sensitive, cover or redact it. <em>Settings → Covered → Start sharing as Covered</em> lets you set up in peace.</p>
+      </details>
+      <details>
+        <summary>How do I uninstall it?</summary>
+        <p>Quit Ruya from the tray, then delete <code>Ruya.exe</code>, <code>%LOCALAPPDATA%\Ruya</code> (logs) and <code>%APPDATA%\Ruya</code> (settings and scene thumbnails).</p>
+      </details>
+    </section>
+
+    <section class="wrap closing">
+      <p class="arabic" lang="ar" dir="rtl">رؤية</p>
+      <h2>Ruya is Arabic for “vision”.</h2>
+      <p>Show people what you mean to, and nothing else.</p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/aayoubi/ruya-rs/releases/latest">Download for Windows</a>
+        <a class="btn btn-ghost" href="https://github.com/aayoubi/ruya-rs">Source on GitHub</a>
+      </div>
+      <p class="meta">Unzip it anywhere and run <code>Ruya.exe</code>; it lives in the tray.</p>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p><span class="dot" aria-hidden="true"></span> Ruya · <a href="https://github.com/aayoubi/ruya-rs/blob/main/LICENSE">Apache License 2.0</a>. The licence doesn’t cover the name “Ruya” or its logo.</p>
+    <p>Made by <a href="https://aayo.dev">Ali</a> · <a href="https://github.com/aayoubi/ruya-rs/blob/main/CHANGELOG.md">Changelog</a></p>
+  </footer>
+</body>
+</html>

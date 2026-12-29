@@ -17,7 +17,7 @@ CSHARP ?= ../guckloch
 FIXTURES := crates/ruya-core/tests/fixtures/settings
 VERIFY := $(CARGO_TARGET_DIR)/settings-verify
 
-.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt ui-renders shaders fixtures fixtures-verify parity clean
+.PHONY: help build release dist run share test test-linux test-win test-desktop test-input check clippy fmt ui-renders shaders fixtures fixtures-verify parity site site-serve site-deploy clean
 
 help:
 	@echo "make build [ARCH=arm64]        debug build of the crates (Windows)"
@@ -35,6 +35,9 @@ help:
 	@echo "make fixtures-verify           check that C# reads the settings Rust writes back unchanged"
 	@echo "make parity                    every ported C# test has a Rust test of the same name"
 	@echo "make share REGION=X,Y,W,H      share a screen region headless (ruya-cli); type live/freeze/cover/quit"
+	@echo "make site                      stage the website: copy docs/images into site/img"
+	@echo "make site-serve [PORT=8080]    stage and preview the website on http://localhost:PORT"
+	@echo "make site-deploy               stage and publish the website to ruya.aayo.dev (cf CLI)"
 
 build:
 	$(CARGO) build --target $(TARGET)
@@ -136,6 +139,19 @@ fixtures-verify:
 	$(ENV) cargo run -q -p ruya-core --example settings-roundtrip --target $(LINUX) -- $(FIXTURES) $(VERIFY)
 	dotnet.exe run --project "$$(wslpath -w tools/settings-fixtures/settings-fixtures.csproj)" \
 		-p:RuyaCSharp="$$(wslpath -w $(CSHARP))" -- verify "$$(wslpath -w $(VERIFY))"
+
+# The website (site/, Worker "ruya" on ruya.aayo.dev). docs/images stays the single source of
+# the pictures: they are copied into site/img, which is not committed.
+PORT ?= 8080
+site:
+	rm -rf site/img
+	cp -r docs/images site/img
+
+site-serve: site
+	python3 -m http.server $(PORT) --directory site
+
+site-deploy: site
+	cf deploy site
 
 clean:
 	$(ENV) cargo clean
